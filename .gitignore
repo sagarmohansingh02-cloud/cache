@@ -25,3 +25,7 @@ CLAUDE.md
 windows/CLAUDE.md
 ICON-BRIEF.md
 DESIGN.md
+
+# Vercel CLI link folder
+.vercel
+.env*.local
