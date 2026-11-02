@@ -122,8 +122,8 @@ final class ScreenshotWatcher {
         isProbing = true
 
         DispatchQueue.global(qos: .utility).async {
-            let access = Self.probe(desired)
-            let path = Self.canonicalPath(of: desired)
+            let access = FolderAccess.probe(desired)
+            let path = FolderAccess.canonicalPath(of: desired)
             let dedicated = !Self.isSharedFolder(desired)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -133,7 +133,7 @@ final class ScreenshotWatcher {
         }
     }
 
-    private func finishConnecting(to desired: URL, access: Access, path: String, dedicated: Bool) {
+    private func finishConnecting(to desired: URL, access: FolderAccess.Result, path: String, dedicated: Bool) {
         isProbing = false
         guard folder == desired, settings.capturesScreenshots else { return }
         folderPath = path
@@ -359,22 +359,6 @@ final class ScreenshotWatcher {
 
     // MARK: - File system (any thread)
 
-    private enum Access { case readable, denied, missing }
-
-    private nonisolated static func probe(_ folder: URL) -> Access {
-        do {
-            _ = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-            return .readable
-        } catch let error as NSError {
-            let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
-            let missing = error.code == NSFileReadNoSuchFileError
-                || error.code == NSFileNoSuchFileError
-                || (underlying?.domain == NSPOSIXErrorDomain
-                    && (underlying?.code == Int(ENOENT) || underlying?.code == Int(ENOTDIR)))
-            return missing ? .missing : .denied
-        }
-    }
-
     private nonisolated static func facts(about path: String) -> FileFacts? {
         var info = stat()
         guard stat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
@@ -405,15 +389,6 @@ final class ScreenshotWatcher {
             .sorted { $0.1.created < $1.1.created }
             .suffix(20)
             .map { ($0.0, $0.1.identity) }
-    }
-
-    /// The path FSEvents will report: symlinks resolved, `/tmp` spelled
-    /// `/private/tmp`. `URL.resolvingSymlinksInPath()` does the opposite for
-    /// `/private`, which is why this goes to `realpath` directly.
-    private nonisolated static func canonicalPath(of url: URL) -> String {
-        guard let resolved = realpath(url.path, nil) else { return url.standardizedFileURL.path }
-        defer { free(resolved) }
-        return String(cString: resolved)
     }
 
     // MARK: - Locations
@@ -448,7 +423,7 @@ final class ScreenshotWatcher {
         for directory in [FileManager.SearchPathDirectory.desktopDirectory, .downloadsDirectory, .documentDirectory, .picturesDirectory] {
             if let url = fm.urls(for: directory, in: .userDomainMask).first { shared.append(url) }
         }
-        let path = canonicalPath(of: folder)
-        return shared.contains { canonicalPath(of: $0) == path }
+        let path = FolderAccess.canonicalPath(of: folder)
+        return shared.contains { FolderAccess.canonicalPath(of: $0) == path }
     }
 }
