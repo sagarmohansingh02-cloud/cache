@@ -9,7 +9,9 @@ import SwiftUI
 struct NotchRootView: View {
     @Bindable var model: NotchModel
     let actions: ClipActions
+    let downloadActions: DownloadActions
     let watcher: ScreenshotWatcher
+    let downloads: DownloadsWatcher
     let settings: AppSettings
 
     var body: some View {
@@ -27,7 +29,14 @@ struct NotchRootView: View {
                     .transition(.opacity)
             }
 
-            NotchContentView(model: model, actions: actions, watcher: watcher, settings: settings)
+            NotchContentView(
+                model: model,
+                actions: actions,
+                downloadActions: downloadActions,
+                watcher: watcher,
+                downloads: downloads,
+                settings: settings
+            )
                 .frame(width: metrics.panelSize.width, height: metrics.panelSize.height)
                 .opacity(isOpen ? 1 : 0)
                 .scaleEffect(isOpen || Theme.reduceMotion ? 1 : 0.96, anchor: .top)

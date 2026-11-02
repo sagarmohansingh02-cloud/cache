@@ -17,9 +17,20 @@ final class NotchModel {
         case open
     }
 
+    /// The two shelves the open notch can show. They share the search field
+    /// and nothing else.
+    enum Tab: Equatable {
+        case clipboard
+        case downloads
+    }
+
     var phase: Phase = .closed
     var metrics: NotchMetrics
     var peek: Peek?
+
+    /// Whichever had the latest news when the notch last opened — a copy or
+    /// a download — unless the user picked one since.
+    var tab: Tab = .clipboard
 
     var query = ""
     var filter: ClipFilter = .all
@@ -46,6 +57,22 @@ final class NotchModel {
     /// A card waiting to be filed into the collection being named.
     @ObservationIgnored var clipAwaitingCollection: Clip?
 
+    // MARK: Downloads tab
+
+    var downloadFilter: DownloadFilter = .all
+    /// The download the keyboard is on.
+    var downloadCursor: String?
+    /// Downloads picked with ⌘-click, to drag out or act on together.
+    var downloadSelection: Set<String> = []
+    /// Downloads that finished while the Downloads tab was not on screen —
+    /// the count on its tab.
+    var unseenDownloads = 0
+    /// Downloads on their way to the Trash. Hidden from the shelf but still
+    /// in the folder until their Undo runs out.
+    var pendingTrash: [String] = []
+    /// The download that was just copied, showing its confirmation.
+    var copiedDownloadID: String?
+
     /// Keyboard commands from the panel, acted on by the strip, which is the
     /// part that knows which clips are visible and in what order.
     private(set) var command: Command?
@@ -57,6 +84,8 @@ final class NotchModel {
         case previewSelection
         case deleteSelection
         case copyNumber(Int)
+        /// ⌘C on the Downloads tab: the picked files themselves.
+        case copyFiles
     }
 
     func send(_ command: Command) {
@@ -83,30 +112,44 @@ final class NotchModel {
         showsShortcutHints = false
         isNamingCollection = false
         clipAwaitingCollection = nil
+        downloadCursor = nil
+        downloadSelection.removeAll()
     }
 }
 
-/// What the notch shows while confirming a copy.
+/// What the notch shows while confirming a copy or a finished download.
 struct Peek: Equatable {
-    let clipID: UUID
-    let kind: ClipKind
-    let isScreenshot: Bool
+    /// A clip's id, or a download's path.
+    let id: String
+    /// Short enough for the notch's right ear.
+    let label: String
+    /// Drawn when there is no picture to show.
+    let symbol: String
     let colorText: String?
     let thumbnailKey: String?
     let thumbnailCandidates: [URL]
+    /// A download: its picture comes from Quick Look, or it shows its Finder icon.
+    let download: DownloadItem?
 
     @MainActor
     init(_ clip: Clip) {
-        clipID = clip.id
-        kind = clip.clipKind
-        isScreenshot = clip.isScreenshot
+        id = clip.id.uuidString
+        label = clip.isScreenshot ? "Saved" : "Copied"
+        symbol = clip.isScreenshot ? "camera.viewfinder" : clip.clipKind.symbolName
         colorText = clip.clipKind == .color ? clip.text : nil
         thumbnailKey = ThumbnailLoader.cardKey(for: clip)
         thumbnailCandidates = ThumbnailLoader.cardCandidates(for: clip)
+        download = nil
     }
 
-    /// Short enough for the notch's right ear.
-    var label: String {
-        isScreenshot ? "Saved" : "Copied"
+    /// `count` is how many downloads have finished during this one peek.
+    init(_ item: DownloadItem, count: Int) {
+        id = item.id
+        label = count > 1 ? "\(count) downloaded" : "Downloaded"
+        symbol = "arrow.down.circle"
+        colorText = nil
+        thumbnailKey = nil
+        thumbnailCandidates = []
+        download = item
     }
 }

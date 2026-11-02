@@ -13,15 +13,21 @@ import SwiftUI
 final class NotchController {
     let model: NotchModel
     let actions: ClipActions
+    let downloadActions: DownloadActions
 
     private let settings: AppSettings
     private let watcher: ScreenshotWatcher
+    private let downloads: DownloadsWatcher
     private let container: ModelContainer
 
     private var panel: NotchPanel?
     private var hotZones: [HotZoneWindow] = []
     private let scroller = StripScroller()
     private let detail = DetailWindowController()
+    /// The two strips' scroll views. Only the tab on screen has one at a
+    /// time; the mouse wheel steers whichever that is.
+    private weak var clipStrip: NSScrollView?
+    private weak var downloadStrip: NSScrollView?
 
     /// Watches the pointer only while the panel is open. Nothing runs on
     /// mouse movement while it is closed.
@@ -34,6 +40,12 @@ final class NotchController {
     /// Makes pending deletes final. Runs on its own clock, not the panel's:
     /// closing the notch doesn't cut an Undo short.
     private var deletionTimer: DispatchWorkItem?
+    /// The same, for downloads on their way to the Trash.
+    private var trashTimer: DispatchWorkItem?
+    /// Each Move to Trash, so one Undo brings back everything it took.
+    private var trashBatches: [[String]] = []
+    /// Downloads that have finished during the current peek.
+    private var peekDownloads = 0
     private var observers: [NSObjectProtocol] = []
 
     /// Set by the app so the gear can reach the Settings window.
@@ -47,14 +59,24 @@ final class NotchController {
     /// How long a deleted card can still be brought back.
     private static let undoWindow: TimeInterval = 5
 
-    init(container: ModelContainer, store: ClipStore, monitor: ClipboardMonitor, watcher: ScreenshotWatcher, settings: AppSettings) {
+    init(
+        container: ModelContainer,
+        store: ClipStore,
+        monitor: ClipboardMonitor,
+        watcher: ScreenshotWatcher,
+        downloads: DownloadsWatcher,
+        settings: AppSettings
+    ) {
         let screen = NotchGeometry.screenWithPointer() ?? NSScreen.screens[0]
         self.model = NotchModel(metrics: NotchMetrics(screen: screen))
         self.actions = ClipActions(store: store, monitor: monitor, settings: settings, watcher: watcher)
+        self.downloadActions = DownloadActions(watcher: downloads, monitor: monitor, settings: settings)
         self.settings = settings
         self.watcher = watcher
+        self.downloads = downloads
         self.container = container
         actions.controller = self
+        downloadActions.controller = self
     }
 
     func start() {
@@ -78,8 +100,15 @@ final class NotchController {
         let panel = NotchPanel(contentRect: model.metrics.panelFrame)
         panel.acceptsMouseMovedEvents = true
         panel.contentView = PanelHostingView(
-            rootView: NotchRootView(model: model, actions: actions, watcher: watcher, settings: settings)
-                .modelContainer(container)
+            rootView: NotchRootView(
+                model: model,
+                actions: actions,
+                downloadActions: downloadActions,
+                watcher: watcher,
+                downloads: downloads,
+                settings: settings
+            )
+            .modelContainer(container)
         )
         panel.keyHandler = { [weak self] event in self?.handleKey(event) ?? false }
         panel.shortcutHandler = { [weak self] event in self?.handleShortcut(event) ?? false }
@@ -89,11 +118,24 @@ final class NotchController {
     }
 
     func registerStrip(_ scrollView: NSScrollView) {
-        scroller.scrollView = scrollView
+        clipStrip = scrollView
+        retargetScroller()
+    }
+
+    func registerDownloadStrip(_ scrollView: NSScrollView) {
+        downloadStrip = scrollView
+        retargetScroller()
     }
 
     func scrollStripToStart() {
         scroller.scrollToStart()
+    }
+
+    private func retargetScroller() {
+        let target = model.tab == .downloads && settings.showsDownloads ? downloadStrip : clipStrip
+        guard scroller.scrollView !== target else { return }
+        scroller.reset()
+        scroller.scrollView = target
     }
 
     // MARK: - Opening
@@ -130,9 +172,14 @@ final class NotchController {
         panel.ignoresMouseEvents = false
         model.now = Date()
         model.openCount += 1
+        if !settings.showsDownloads { model.tab = .clipboard }
+        if model.tab == .downloads { model.unseenDownloads = 0 }
+        retargetScroller()
         scroller.scrollToStart()
         // A folder granted access a moment ago starts filing now.
         watcher.sync()
+        downloads.sync()
+        downloads.refreshIfStale()
 
         let wasVisible = panel.isVisible
         panel.orderFrontRegardless()
@@ -169,6 +216,7 @@ final class NotchController {
             self.panel?.orderOut(nil)
             self.model.resetTransientState()
             self.model.copiedClipID = nil
+            self.model.copiedDownloadID = nil
         }
     }
 
@@ -178,6 +226,33 @@ final class NotchController {
         DispatchQueue.main.asyncAfter(deadline: .now() + (clipID == nil ? 0.05 : 0.32)) { [weak self] in
             MainActor.assumeIsolated { self?.close() }
         }
+    }
+
+    /// The same, for a download's card.
+    func confirmDownloadCopy(of id: String?) {
+        withAnimation(Theme.hover) { model.copiedDownloadID = id }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (id == nil ? 0.05 : 0.32)) { [weak self] in
+            MainActor.assumeIsolated { self?.close() }
+        }
+    }
+
+    // MARK: - Tabs
+
+    /// Clipboard or Downloads. Each starts fresh: no search left over from
+    /// the other, nothing still picked.
+    func switchTab(to tab: NotchModel.Tab) {
+        guard model.tab != tab, tab == .clipboard || settings.showsDownloads else { return }
+        detail.hide()
+        withAnimation(Theme.select) {
+            model.tab = tab
+            model.query = ""
+            model.selection = nil
+            model.downloadCursor = nil
+            model.downloadSelection.removeAll()
+            model.isNamingCollection = false
+            if tab == .downloads { model.unseenDownloads = 0 }
+        }
+        retargetScroller()
     }
 
     func focusSearch() {
@@ -212,6 +287,16 @@ final class NotchController {
             .modelContainer(container)
         detail.show(view, size: ClipDetailView.size(for: clip), below: panel.frame, keyHandler: { [weak self] event in
             // Escape or Space puts the preview away, like Quick Look.
+            guard event.keyCode == 53 || event.keyCode == 49 else { return false }
+            self?.detail.hide()
+            return true
+        })
+    }
+
+    func showDownloadPreview(for item: DownloadItem) {
+        guard model.phase == .open, let panel else { return }
+        let view = DownloadPreviewView(item: item, actions: downloadActions) { [weak self] in self?.detail.hide() }
+        detail.show(view, size: DownloadPreviewView.size, below: panel.frame, keyHandler: { [weak self] event in
             guard event.keyCode == 53 || event.keyCode == 49 else { return false }
             self?.detail.hide()
             return true
@@ -273,6 +358,54 @@ final class NotchController {
         }
     }
 
+    // MARK: - Moving downloads to the Trash
+
+    /// The same promise as deleting a clip: the card goes at once, the file
+    /// goes to the Trash a few seconds later, and until then Undo puts it
+    /// back. Waiting, rather than trashing at once and fetching the file
+    /// back, means Undo never has to reach into the Trash.
+    func trash(_ items: [DownloadItem]) {
+        let ids = items.map(\.id).filter { !model.pendingTrash.contains($0) }
+        guard !ids.isEmpty else { return }
+        if detail.isVisible {
+            detail.hide()
+            // As with a delete: stay open until the pointer comes back.
+            pointerHasBeenInside = pointerIsOverPanel()
+        }
+        model.downloadSelection.subtract(ids)
+        if let cursor = model.downloadCursor, ids.contains(cursor) { model.downloadCursor = nil }
+        trashBatches.append(ids)
+        withAnimation(Theme.select) { model.pendingTrash.append(contentsOf: ids) }
+
+        trashTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.finishTrash() }
+        }
+        trashTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.undoWindow, execute: work)
+    }
+
+    /// Brings back everything the last Move to Trash took, in its old place.
+    func undoTrash() {
+        guard let batch = trashBatches.popLast() else { return }
+        withAnimation(Theme.select) { model.pendingTrash.removeAll { batch.contains($0) } }
+        if model.pendingTrash.isEmpty {
+            trashTimer?.cancel()
+            trashTimer = nil
+        }
+    }
+
+    /// Sends every pending download to the Trash. Also called when the app quits.
+    func finishTrash() {
+        trashTimer?.cancel()
+        trashTimer = nil
+        trashBatches.removeAll()
+        guard !model.pendingTrash.isEmpty else { return }
+        // Trash first, then stop hiding, so the cards never flash back.
+        downloadActions.moveToTrash(paths: model.pendingTrash)
+        model.pendingTrash.removeAll()
+    }
+
     // MARK: - Copy confirmation
 
     /// The notch widens for a moment with a glimpse of what was just copied —
@@ -283,8 +416,34 @@ final class NotchController {
         // otherwise the pending delete would take the new copy with it.
         if model.pendingDeletions.contains(clip.id) { stopHiding(clip.id) }
 
-        guard settings.showsCopyPeek, let panel, model.phase != .open else { return }
-        let peek = Peek(clip)
+        guard model.phase != .open else { return }
+        // The next open shows whatever happened last.
+        model.tab = .clipboard
+        guard settings.showsCopyPeek else { return }
+        showPeek(Peek(clip))
+    }
+
+    /// A download finished. The notch says so, and the next time it opens it
+    /// opens on the Downloads tab, with the new file at the front.
+    func didDownload(_ item: DownloadItem) {
+        guard model.phase != .open else {
+            // Open on the clipboard: a count on the Downloads tab, rather
+            // than the shelf changing under the pointer.
+            if model.tab != .downloads { withAnimation(Theme.select) { model.unseenDownloads += 1 } }
+            return
+        }
+        model.tab = .downloads
+        model.downloadFilter = .all
+        model.unseenDownloads = 0
+
+        guard settings.showsDownloadPeek else { return }
+        // A batch finishing together reads "3 downloaded", not three flashes.
+        peekDownloads = model.phase == .peek && model.peek?.download != nil ? peekDownloads + 1 : 1
+        showPeek(Peek(item, count: peekDownloads))
+    }
+
+    private func showPeek(_ peek: Peek) {
+        guard let panel, model.phase != .open else { return }
 
         if model.phase == .closed {
             let screen = NotchGeometry.screenWithPointer() ?? NSScreen.main
@@ -323,6 +482,7 @@ final class NotchController {
             guard let self, self.model.phase == .closed else { return }
             self.panel?.orderOut(nil)
             self.model.peek = nil
+            self.peekDownloads = 0
         }
     }
 
@@ -434,11 +594,19 @@ final class NotchController {
         guard model.phase == .open else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let naming = model.isNamingCollection
+        let onDownloads = model.tab == .downloads
 
         switch event.keyCode {
+        case 48: // Tab goes between the clipboard and downloads.
+            guard modifiers.isEmpty || modifiers == .shift, !naming, settings.showsDownloads else { return false }
+            switchTab(to: onDownloads ? .clipboard : .downloads)
+            return true
         case 53: // Escape backs out one layer at a time.
             if detail.isVisible { detail.hide() }
             else if naming { model.isNamingCollection = false }
+            else if onDownloads && !model.downloadSelection.isEmpty {
+                withAnimation(Theme.select) { model.downloadSelection.removeAll() }
+            }
             else if !model.query.isEmpty { model.query = "" }
             else { close() }
             return true
@@ -455,7 +623,8 @@ final class NotchController {
             model.send(.move(1))
             return true
         case 49: // Space previews, when there is nothing typed to add a space to.
-            guard modifiers.isEmpty, !naming, model.query.isEmpty, model.selection != nil else { return false }
+            let hasCursor = onDownloads ? model.downloadCursor != nil : model.selection != nil
+            guard modifiers.isEmpty, !naming, model.query.isEmpty, hasCursor else { return false }
             model.send(.previewSelection)
             return true
         default:
@@ -479,7 +648,13 @@ final class NotchController {
         case "f":
             focusSearch()
             return true
-        case "z" where !model.pendingDeletions.isEmpty:
+        case "c" where model.tab == .downloads && (model.downloadCursor != nil || !model.downloadSelection.isEmpty):
+            model.send(.copyFiles)
+            return true
+        case "z" where model.tab == .downloads && !model.pendingTrash.isEmpty:
+            undoTrash()
+            return true
+        case "z" where model.tab == .clipboard && !model.pendingDeletions.isEmpty:
             undoDelete()
             return true
         case ",":

@@ -28,6 +28,9 @@ final class AppSettings {
         static let opensOnHover = "opensOnHover"
         static let showsCopyPeek = "showsCopyPeek"
         static let didSetUpLaunchAtLogin = "didSetUpLaunchAtLogin"
+        static let showsDownloads = "showsDownloads"
+        static let downloadsFolderPath = "downloadsFolderPath"
+        static let showsDownloadPeek = "showsDownloadPeek"
     }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -117,6 +120,30 @@ final class AppSettings {
         set { defaults.set(newValue, forKey: Keys.didSetUpLaunchAtLogin) }
     }
 
+    /// The notch's Downloads tab. On unless turned off: the first time it
+    /// runs, macOS asks for access to the Downloads folder, naming the reason.
+    var showsDownloads: Bool {
+        didSet {
+            defaults.set(showsDownloads, forKey: Keys.showsDownloads)
+            onDownloadsSettingsChanged?()
+        }
+    }
+
+    /// A folder chosen in Settings; nil means the Downloads folder.
+    var downloadsFolderPath: String? {
+        didSet {
+            defaults.set(downloadsFolderPath, forKey: Keys.downloadsFolderPath)
+            onDownloadsSettingsChanged?()
+        }
+    }
+
+    /// The notch widens for a moment when a download finishes.
+    var showsDownloadPeek: Bool {
+        didSet { defaults.set(showsDownloadPeek, forKey: Keys.showsDownloadPeek) }
+    }
+
+    @ObservationIgnored var onDownloadsSettingsChanged: (() -> Void)?
+
     private init() {
         defaults.register(defaults: [
             Keys.historyLimit: Self.maxHistoryLimit,
@@ -124,6 +151,8 @@ final class AppSettings {
             Keys.showsMenuBarIcon: true,
             Keys.opensOnHover: true,
             Keys.showsCopyPeek: true,
+            Keys.showsDownloads: true,
+            Keys.showsDownloadPeek: true,
         ])
 
         isPaused = defaults.bool(forKey: Keys.isPaused)
@@ -136,5 +165,8 @@ final class AppSettings {
         showsMenuBarIcon = defaults.bool(forKey: Keys.showsMenuBarIcon)
         opensOnHover = defaults.bool(forKey: Keys.opensOnHover)
         showsCopyPeek = defaults.bool(forKey: Keys.showsCopyPeek)
+        showsDownloads = defaults.bool(forKey: Keys.showsDownloads)
+        downloadsFolderPath = defaults.string(forKey: Keys.downloadsFolderPath)
+        showsDownloadPeek = defaults.bool(forKey: Keys.showsDownloadPeek)
     }
 }

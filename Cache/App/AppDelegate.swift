@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: ClipStore?
     private var monitor: ClipboardMonitor?
     private var watcher: ScreenshotWatcher?
+    private var downloads: DownloadsWatcher?
     private var notch: NotchController?
     private var settingsWindow: SettingsWindowController?
 
@@ -23,18 +24,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = ClipStore(context: container.mainContext, settings: settings)
         let monitor = ClipboardMonitor(store: store, settings: settings)
         let watcher = ScreenshotWatcher(store: store, settings: settings)
-        let notch = NotchController(container: container, store: store, monitor: monitor, watcher: watcher, settings: settings)
+        let downloads = DownloadsWatcher(settings: settings)
+        let notch = NotchController(
+            container: container,
+            store: store,
+            monitor: monitor,
+            watcher: watcher,
+            downloads: downloads,
+            settings: settings
+        )
         let settingsWindow = SettingsWindowController {
-            AnyView(SettingsView(settings: settings, watcher: watcher, store: store).modelContainer(container))
+            AnyView(SettingsView(settings: settings, watcher: watcher, downloads: downloads, store: store).modelContainer(container))
         }
 
         store.onCapture = { [weak notch] clip in notch?.didCapture(clip) }
+        downloads.onArrival = { [weak notch] item in notch?.didDownload(item) }
         settings.onScreenshotSettingsChanged = { [weak watcher] in watcher?.sync() }
+        settings.onDownloadsSettingsChanged = { [weak downloads, weak notch] in
+            downloads?.sync()
+            if !settings.showsDownloads { notch?.switchTab(to: .clipboard) }
+        }
         notch.showSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
         // Capture runs from launch, whether or not anything is ever opened.
         monitor.start()
         watcher.sync()
+        downloads.sync()
         notch.start()
         store.performLaunchMaintenance()
 
@@ -48,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         self.monitor = monitor
         self.watcher = watcher
+        self.downloads = downloads
         self.notch = notch
         self.settingsWindow = settingsWindow
     }
@@ -55,7 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // A delete still waiting out its Undo is final once the app quits.
         notch?.finishDeletions()
+        notch?.finishTrash()
         watcher?.stop()
+        downloads?.stop()
         monitor?.stop()
     }
 

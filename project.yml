@@ -38,7 +38,7 @@ targets:
         # Shown in the macOS prompt when Cache first opens the screenshot folder.
         NSDesktopFolderUsageDescription: "Cache watches your screenshot folder so each new screenshot appears in the notch."
         NSDocumentsFolderUsageDescription: "Cache watches your screenshot folder so each new screenshot appears in the notch."
-        NSDownloadsFolderUsageDescription: "Cache watches your screenshot folder so each new screenshot appears in the notch."
+        NSDownloadsFolderUsageDescription: "Cache shows what you download in the notch, so you can drag it straight to where it goes."
 
     entitlements:
       path: Cache/Cache.entitlements

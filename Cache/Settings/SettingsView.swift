@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     let watcher: ScreenshotWatcher
+    let downloads: DownloadsWatcher
     let store: ClipStore
 
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
@@ -19,6 +20,7 @@ struct SettingsView: View {
         Form {
             generalSection
             screenshotsSection
+            downloadsSection
             captureSection
             historySection
             privacySection
@@ -112,6 +114,61 @@ struct SettingsView: View {
         }
     }
 
+    private var downloadsSection: some View {
+        Section {
+            Toggle("Show downloads in the notch", isOn: $settings.showsDownloads)
+
+            if settings.showsDownloads {
+                Toggle("Flash the notch when a download finishes", isOn: $settings.showsDownloadPeek)
+                LabeledContent("Folder") {
+                    Text(downloadsFolderDescription)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                }
+                downloadsStatus
+                HStack {
+                    Button("Choose Folder…", action: chooseDownloadsFolder)
+                    if settings.downloadsFolderPath != nil {
+                        Button("Use the Downloads Folder") { settings.downloadsFolderPath = nil }
+                    }
+                }
+            }
+        } header: {
+            Text("Downloads")
+        } footer: {
+            Text("New downloads wait in the notch's Downloads tab. Drag one out to put it anywhere — dropped on a Finder folder it moves there, as it would from the Finder; hold ⌥ to copy it instead.")
+        }
+    }
+
+    @ViewBuilder
+    private var downloadsStatus: some View {
+        switch downloads.status {
+        case .watching:
+            Label("Watching for new downloads", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .connecting:
+            Label("Waiting for access to the folder…", systemImage: "clock")
+                .foregroundStyle(.secondary)
+        case .needsAccess:
+            LabeledContent {
+                Button("Allow Access…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            } label: {
+                Label("macOS is blocking this folder", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+        case .folderMissing:
+            Label("This folder doesn't exist", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        case .off:
+            EmptyView()
+        }
+    }
+
     private var captureSection: some View {
         Section {
             Toggle("Pause capture", isOn: $settings.isPaused)
@@ -181,6 +238,7 @@ struct SettingsView: View {
         Section("Privacy") {
             privacyLine("lock.fill", "Passwords are never saved. Anything a password manager marks as concealed is skipped before it is read.")
             privacyLine("internaldrive.fill", "Everything stays on this Mac. Clips live in Application Support; images live beside them.")
+            privacyLine("arrow.down.circle.fill", "Downloads stay where they are. Cache reads their names and pictures to show them and never copies them anywhere.")
             privacyLine("wifi.slash", "No network access. No account, no sync, no analytics.")
             privacyLine("keyboard", "No keystroke monitoring. History comes from the system clipboard, not from watching you type.")
         }
@@ -200,6 +258,24 @@ struct SettingsView: View {
         let folder = ScreenshotWatcher.resolvedFolder(settings: settings)
         let path = folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         return settings.screenshotFolderPath == nil ? "\(path) (macOS setting)" : path
+    }
+
+    private var downloadsFolderDescription: String {
+        let folder = DownloadsWatcher.resolvedFolder(settings: settings)
+        return folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
+
+    private func chooseDownloadsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Watch Folder"
+        panel.message = "Choose the folder your browser saves downloads to."
+        panel.directoryURL = DownloadsWatcher.resolvedFolder(settings: settings)
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.downloadsFolderPath = url.path
+        }
     }
 
     private func ignoreBinding(for kind: ClipKind) -> Binding<Bool> {

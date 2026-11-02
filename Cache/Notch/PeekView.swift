@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The copy confirmation: a glimpse of what was copied in the notch's left
@@ -8,6 +9,11 @@ struct PeekView: View {
     let metrics: NotchMetrics
 
     @State private var thumbnail: CGImage?
+    @State private var fileIcon: NSImage?
+
+    /// The glimpse is 22 points square and filled, so it needs a picture
+    /// twice that on a Retina screen.
+    private static let downloadBox = CGSize(width: 44, height: 44)
 
     var body: some View {
         let height = metrics.hasNotch ? metrics.notchSize.height : 32
@@ -27,7 +33,17 @@ struct PeekView: View {
                 .padding(.trailing, 16)
         }
         .frame(width: NotchSilhouette.peek(metrics).width, height: height)
-        .task(id: peek.clipID) {
+        .task(id: peek.id) {
+            if let item = peek.download {
+                let key = DownloadThumbnails.key(for: item, box: Self.downloadBox)
+                thumbnail = DownloadThumbnails.shared.cached(key) ?? nil
+                fileIcon = FileIcons.icon(for: item)
+                if thumbnail == nil, !item.isInProgress {
+                    thumbnail = await DownloadThumbnails.shared.thumbnail(for: item.url, key: key, box: Self.downloadBox)
+                }
+                return
+            }
+            fileIcon = nil
             guard let key = peek.thumbnailKey else { thumbnail = nil; return }
             thumbnail = ThumbnailLoader.shared.cached(key)
             if thumbnail == nil {
@@ -47,8 +63,14 @@ struct PeekView: View {
                     .aspectRatio(contentMode: .fill)
             } else if let color = ClipColor.color(from: peek.colorText) {
                 Color(nsColor: color)
+            } else if let fileIcon {
+                Image(nsImage: fileIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .padding(1)
+                    .background(Theme.raisedHover)
             } else {
-                Image(systemName: peek.isScreenshot ? "camera.viewfinder" : peek.kind.symbolName)
+                Image(systemName: peek.symbol)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.label)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

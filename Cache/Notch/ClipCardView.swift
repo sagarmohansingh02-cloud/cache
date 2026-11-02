@@ -381,7 +381,7 @@ private struct SourceIcon: View {
     }
 }
 
-private struct CornerButton: View {
+struct CornerButton: View {
     let symbol: String
     let help: String
     /// Turns red under the pointer, so a delete announces itself before the click.
@@ -409,7 +409,7 @@ private struct CornerButton: View {
     }
 }
 
-private struct ShortcutBadge: View {
+struct ShortcutBadge: View {
     let number: Int
 
     var body: some View {
@@ -423,7 +423,7 @@ private struct ShortcutBadge: View {
     }
 }
 
-private struct CopiedStamp: View {
+struct CopiedStamp: View {
     let shape: RoundedRectangle
 
     var body: some View {

@@ -236,7 +236,7 @@ struct ClipDetailView: View {
     }
 }
 
-private struct PillButton: View {
+struct PillButton: View {
     let title: String
     let isPrimary: Bool
     let action: () -> Void
@@ -256,7 +256,8 @@ private struct PillButton: View {
 }
 
 /// Round like Close, and red under the pointer.
-private struct DeleteButton: View {
+struct DeleteButton: View {
+    var help = "Delete"
     let action: () -> Void
 
     @State private var isHovered = false
@@ -272,8 +273,8 @@ private struct DeleteButton: View {
         }
         .buttonStyle(PressableStyle())
         .onHover { hovering in withAnimation(Theme.hover) { isHovered = hovering } }
-        .help("Delete")
-        .accessibilityLabel("Delete")
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

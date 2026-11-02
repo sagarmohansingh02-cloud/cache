@@ -3,12 +3,15 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The open panel: search and actions in the menu bar band, collections
-/// beneath, then the strip of everything you copied.
+/// The open panel: search and actions in the menu bar band, then one of two
+/// shelves — the clipboard, with its collections and the strip of everything
+/// you copied, or your downloads.
 struct NotchContentView: View {
     @Bindable var model: NotchModel
     let actions: ClipActions
+    let downloadActions: DownloadActions
     let watcher: ScreenshotWatcher
+    let downloads: DownloadsWatcher
     @Bindable var settings: AppSettings
 
     /// The whole history, newest first. Filtering happens in one pass below;
@@ -17,35 +20,54 @@ struct NotchContentView: View {
     private var clips: [Clip]
 
     var body: some View {
-        let index = ClipIndex(clips: liveClips, filter: model.filter, starredOnly: model.starredOnly, query: model.query)
+        let onDownloads = settings.showsDownloads && model.tab == .downloads
+        // The pass over the history is skipped while it isn't on screen.
+        let index = ClipIndex(clips: onDownloads ? [] : liveClips, filter: model.filter, starredOnly: model.starredOnly, query: model.query)
         let metrics = model.metrics
         let inset = Theme.Notch.shoulderRadius + Theme.Notch.sidePadding
 
         VStack(alignment: .leading, spacing: 0) {
-            TopBar(model: model, actions: actions, isPaused: settings.isPaused)
-                .frame(height: metrics.bandHeight + Theme.Notch.topRowExtra)
-                .padding(.horizontal, inset)
-
-            ChipBar(model: model, actions: actions, index: index, collections: collectionNames(index))
-                .frame(height: Theme.Notch.chipHeight)
-                .padding(.top, Theme.Notch.chipTopGap)
-
-            CardStrip(
-                clips: index.visible,
+            TopBar(
                 model: model,
                 actions: actions,
-                notice: notice,
-                emptyMessage: emptyMessage
+                downloads: downloadActions,
+                isPaused: settings.isPaused,
+                showsTabs: settings.showsDownloads
             )
-            .frame(height: Theme.Notch.card.height + 8)
-            .padding(.top, Theme.Notch.cardTopGap - 4)
+            .frame(height: metrics.bandHeight + Theme.Notch.topRowExtra)
+            .padding(.horizontal, inset)
+
+            if onDownloads {
+                DownloadsShelfView(model: model, actions: downloadActions, watcher: downloads)
+                    .transition(.opacity)
+            } else {
+                ChipBar(model: model, actions: actions, index: index, collections: collectionNames(index))
+                    .frame(height: Theme.Notch.chipHeight)
+                    .padding(.top, Theme.Notch.chipTopGap)
+                    .transition(.opacity)
+
+                CardStrip(
+                    clips: index.visible,
+                    model: model,
+                    actions: actions,
+                    notice: notice,
+                    emptyMessage: emptyMessage
+                )
+                .frame(height: Theme.Notch.card.height + 8)
+                .padding(.top, Theme.Notch.cardTopGap - 4)
+                .transition(.opacity)
+            }
 
             Spacer(minLength: 0)
         }
         .onDrop(of: [.fileURL, .image, .plainText, .url], isTargeted: nil) { providers in
-            actions.importDrops(providers)
+            // Dropping onto the notch files things into the clipboard — and
+            // the Downloads tab is not the clipboard.
+            guard !onDownloads else { return false }
+            return actions.importDrops(providers)
         }
         .onChange(of: model.commandCount) { _, _ in
+            guard !onDownloads else { return }
             perform(model.command, visible: index.visible)
         }
         .onChange(of: model.query) { _, _ in model.selection = nil }
@@ -146,21 +168,28 @@ struct NotchContentView: View {
             model.selection = following
         case .copyNumber(let number):
             if visible.indices.contains(number - 1) { actions.copyAndClose(visible[number - 1]) }
+        case .copyFiles:
+            break
         }
     }
 }
 
 // MARK: - Top bar
 
-/// Search on the left of the notch, actions on the right of it. The hardware
-/// notch sits between the two, black on black, so the row lines up with the
-/// menu bar either side of it.
+/// The shelf switch and search on the left of the notch, actions on the
+/// right of it. The hardware notch sits between the two, black on black, so
+/// the row lines up with the menu bar either side of it.
 private struct TopBar: View {
     @Bindable var model: NotchModel
     let actions: ClipActions
+    let downloads: DownloadActions
     let isPaused: Bool
+    /// Off when downloads are turned off — then the notch is the clipboard alone.
+    let showsTabs: Bool
 
     @FocusState private var isSearchFocused: Bool
+
+    private var onDownloads: Bool { showsTabs && model.tab == .downloads }
 
     var body: some View {
         let metrics = model.metrics
@@ -168,29 +197,44 @@ private struct TopBar: View {
         let earWidth = max(160, (metrics.panelSize.width - notchGap) / 2 - Theme.Notch.shoulderRadius - Theme.Notch.sidePadding)
 
         HStack(spacing: 0) {
-            searchField
-                .frame(width: earWidth, alignment: .leading)
+            HStack(spacing: 14) {
+                if showsTabs {
+                    ShelfTabs(model: model) { downloads.show($0) }
+                }
+                searchField
+            }
+            .frame(width: earWidth, alignment: .leading)
 
             Spacer(minLength: notchGap)
 
             HStack(spacing: 8) {
-                if !model.pendingDeletions.isEmpty {
-                    UndoPill { actions.undoDelete() }
-                        .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
-                }
-                RoundButton(
-                    symbol: model.starredOnly ? "star.fill" : "star",
-                    isActive: model.starredOnly,
-                    help: model.starredOnly ? "Show everything" : "Show starred only"
-                ) {
-                    withAnimation(Theme.select) { model.starredOnly.toggle() }
-                }
-                RoundButton(
-                    symbol: isPaused ? "play.fill" : "pause.fill",
-                    isActive: isPaused,
-                    help: isPaused ? "Capture is paused — resume" : "Pause capture"
-                ) {
-                    actions.togglePause()
+                if onDownloads {
+                    if !model.pendingTrash.isEmpty {
+                        UndoPill(label: "Moved to Trash") { downloads.undoTrash() }
+                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+                    }
+                    RoundButton(symbol: "folder", isActive: false, help: "Open the Downloads folder") {
+                        downloads.openFolder()
+                    }
+                } else {
+                    if !model.pendingDeletions.isEmpty {
+                        UndoPill(label: "Deleted") { actions.undoDelete() }
+                            .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+                    }
+                    RoundButton(
+                        symbol: model.starredOnly ? "star.fill" : "star",
+                        isActive: model.starredOnly,
+                        help: model.starredOnly ? "Show everything" : "Show starred only"
+                    ) {
+                        withAnimation(Theme.select) { model.starredOnly.toggle() }
+                    }
+                    RoundButton(
+                        symbol: isPaused ? "play.fill" : "pause.fill",
+                        isActive: isPaused,
+                        help: isPaused ? "Capture is paused — resume" : "Pause capture"
+                    ) {
+                        actions.togglePause()
+                    }
                 }
                 RoundButton(symbol: "gearshape", isActive: false, help: "Settings") {
                     actions.openSettings()
@@ -209,7 +253,7 @@ private struct TopBar: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(isSearchFocused ? Theme.label : Theme.secondaryLabel)
 
-            TextField("Search", text: $model.query)
+            TextField(onDownloads ? "Search downloads" : "Search", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(Theme.search)
                 .foregroundStyle(Theme.label)
@@ -265,11 +309,12 @@ private struct RoundButton: View {
 /// Shown for a few seconds after a delete. The way back is on screen, which
 /// is why deleting never asks "Are you sure?".
 private struct UndoPill: View {
+    let label: String
     let undo: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("Deleted")
+            Text(label)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.secondaryLabel)
             Button(action: undo) {
@@ -363,33 +408,14 @@ private struct ChipBar: View {
     }
 
     private func chipButton(_ title: String, filter: ClipFilter) -> some View {
-        let isActive = model.filter == filter
-        let count = index.count(for: filter)
-
-        return Button {
+        FilterChip(
+            title: title,
+            count: index.count(for: filter),
+            isActive: model.filter == filter,
+            selection: selection
+        ) {
             withAnimation(Theme.select) { model.filter = filter }
-        } label: {
-            HStack(spacing: 7) {
-                Text(title).font(Theme.chip)
-                Text("\(count)")
-                    .font(Theme.chipCount)
-                    .foregroundStyle(isActive ? Theme.ink.opacity(0.45) : Theme.tertiaryLabel)
-                    .contentTransition(.numericText())
-            }
-            .foregroundStyle(isActive ? Theme.ink : Theme.label.opacity(0.92))
-            .padding(.horizontal, 16)
-            .frame(height: Theme.Notch.chipHeight)
-            .background {
-                if isActive {
-                    // One white pill that slides from chip to chip.
-                    Capsule().fill(Theme.label).matchedGeometryEffect(id: "active", in: selection)
-                } else {
-                    Capsule().fill(Theme.raised)
-                }
-            }
-            .contentShape(Capsule())
         }
-        .buttonStyle(PressableStyle(scale: 0.96))
         .contextMenu {
             if case .collection(let name) = filter {
                 Button("Delete Collection “\(name)”", role: .destructive) { actions.removeCollection(name) }
@@ -436,6 +462,40 @@ private struct ChipBar: View {
     }
 }
 
+/// One filter chip, shared by both shelves: a grey pill at rest, and one
+/// white pill that slides from chip to chip to mark the active one.
+struct FilterChip: View {
+    let title: String
+    let count: Int
+    let isActive: Bool
+    let selection: Namespace.ID
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Text(title).font(Theme.chip)
+                Text("\(count)")
+                    .font(Theme.chipCount)
+                    .foregroundStyle(isActive ? Theme.ink.opacity(0.45) : Theme.tertiaryLabel)
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(isActive ? Theme.ink : Theme.label.opacity(0.92))
+            .padding(.horizontal, 16)
+            .frame(height: Theme.Notch.chipHeight)
+            .background {
+                if isActive {
+                    Capsule().fill(Theme.label).matchedGeometryEffect(id: "active", in: selection)
+                } else {
+                    Capsule().fill(Theme.raised)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle(scale: 0.96))
+    }
+}
+
 // MARK: - Strip
 
 struct StripNotice {
@@ -479,19 +539,7 @@ private struct CardStrip: View {
                 .padding(.vertical, 4)
                 .background(EnclosingScrollViewReader { actions.registerStrip($0) })
             }
-            // Cards passing the panel's sides dissolve instead of being chopped
-            // off. The fade sits inside the padding, so at rest nothing is faded.
-            .mask {
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: Theme.Notch.shoulderRadius)
-                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: Theme.Notch.edgeFade)
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: Theme.Notch.edgeFade)
-                    Color.clear.frame(width: Theme.Notch.shoulderRadius)
-                }
-            }
+            .mask { StripEdgeMask() }
             .onChange(of: model.filter) { _, _ in actions.scrollStripToStart() }
             .onChange(of: model.starredOnly) { _, _ in actions.scrollStripToStart() }
             .onChange(of: model.query) { _, _ in actions.scrollStripToStart() }
@@ -503,8 +551,24 @@ private struct CardStrip: View {
     }
 }
 
+/// Cards passing the panel's sides dissolve instead of being chopped off.
+/// The fade sits inside the padding, so at rest nothing is faded.
+struct StripEdgeMask: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: Theme.Notch.shoulderRadius)
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Theme.Notch.edgeFade)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Theme.Notch.edgeFade)
+            Color.clear.frame(width: Theme.Notch.shoulderRadius)
+        }
+    }
+}
+
 /// A card-shaped message where the strip would otherwise be blank.
-private struct EmptyCard: View {
+struct EmptyCard: View {
     let message: String
 
     var body: some View {
@@ -527,8 +591,8 @@ private struct EmptyCard: View {
     }
 }
 
-/// Something is stopping screenshots from arriving, and how to fix it.
-private struct NoticeCard: View {
+/// Something is stopping screenshots or downloads from arriving, and how to fix it.
+struct NoticeCard: View {
     let notice: StripNotice
 
     var body: some View {
@@ -570,7 +634,7 @@ private struct NoticeCard: View {
 
 /// Hands back the `NSScrollView` SwiftUI builds for the strip, so the panel
 /// can steer it with a mouse wheel.
-private struct EnclosingScrollViewReader: NSViewRepresentable {
+struct EnclosingScrollViewReader: NSViewRepresentable {
     let found: (NSScrollView) -> Void
 
     func makeNSView(context: Context) -> Probe {

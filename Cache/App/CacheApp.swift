@@ -18,6 +18,7 @@ struct CacheApp: App {
 
             Toggle("Pause Capture", isOn: $settings.isPaused)
             Toggle("Save Screenshots", isOn: $settings.capturesScreenshots)
+            Toggle("Show Downloads", isOn: $settings.showsDownloads)
 
             Divider()
 
