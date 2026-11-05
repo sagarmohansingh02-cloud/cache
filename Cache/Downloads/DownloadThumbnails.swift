@@ -81,7 +81,7 @@ enum FileIcons {
         if let known = appIcons[name] { return known }
 
         var icon: NSImage?
-        if let bundleID = DownloadOrigin.knownApps[name] {
+        if let bundleID = DownloadMarks.knownApps[name] {
             icon = AppIconCache.icon(forBundleID: bundleID)
         }
         if icon == nil {

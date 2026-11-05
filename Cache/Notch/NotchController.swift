@@ -40,10 +40,10 @@ final class NotchController {
     /// Makes pending deletes final. Runs on its own clock, not the panel's:
     /// closing the notch doesn't cut an Undo short.
     private var deletionTimer: DispatchWorkItem?
-    /// The same, for downloads on their way to the Trash.
-    private var trashTimer: DispatchWorkItem?
-    /// Each Move to Trash, so one Undo brings back everything it took.
-    private var trashBatches: [[String]] = []
+    /// The same, for downloads on their way off the shelf.
+    private var removalTimer: DispatchWorkItem?
+    /// Each removal, so one Undo brings back everything it took.
+    private var removalBatches: [(items: [DownloadItem], trashing: Bool)] = []
     /// Downloads that have finished during the current peek.
     private var peekDownloads = 0
     private var observers: [NSObjectProtocol] = []
@@ -179,7 +179,7 @@ final class NotchController {
         // A folder granted access a moment ago starts filing now.
         watcher.sync()
         downloads.sync()
-        downloads.refreshIfStale()
+        downloads.refresh()
 
         let wasVisible = panel.isVisible
         panel.orderFrontRegardless()
@@ -358,15 +358,16 @@ final class NotchController {
         }
     }
 
-    // MARK: - Moving downloads to the Trash
+    // MARK: - Taking downloads off the shelf
 
-    /// The same promise as deleting a clip: the card goes at once, the file
-    /// goes to the Trash a few seconds later, and until then Undo puts it
-    /// back. Waiting, rather than trashing at once and fetching the file
-    /// back, means Undo never has to reach into the Trash.
-    func trash(_ items: [DownloadItem]) {
-        let ids = items.map(\.id).filter { !model.pendingTrash.contains($0) }
-        guard !ids.isEmpty else { return }
+    /// The same promise as deleting a clip: the card goes at once, the real
+    /// change — off the shelf, or the file to the Trash — happens a few
+    /// seconds later, and until then Undo puts the card back. Waiting means
+    /// Undo never has to reach into the Trash for a file.
+    func removeDownloads(_ items: [DownloadItem], trashing: Bool) {
+        let batch = items.filter { !model.pendingRemovals.contains($0.id) }
+        guard !batch.isEmpty else { return }
+        let ids = batch.map(\.id)
         if detail.isVisible {
             detail.hide()
             // As with a delete: stay open until the pointer comes back.
@@ -374,36 +375,44 @@ final class NotchController {
         }
         model.downloadSelection.subtract(ids)
         if let cursor = model.downloadCursor, ids.contains(cursor) { model.downloadCursor = nil }
-        trashBatches.append(ids)
-        withAnimation(Theme.select) { model.pendingTrash.append(contentsOf: ids) }
+        removalBatches.append((batch, trashing))
+        model.removalLabel = trashing ? "Moved to Trash" : "Removed"
+        withAnimation(Theme.select) { model.pendingRemovals.append(contentsOf: ids) }
 
-        trashTimer?.cancel()
+        removalTimer?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.finishTrash() }
+            MainActor.assumeIsolated { self?.finishRemovals() }
         }
-        trashTimer = work
+        removalTimer = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.undoWindow, execute: work)
     }
 
-    /// Brings back everything the last Move to Trash took, in its old place.
-    func undoTrash() {
-        guard let batch = trashBatches.popLast() else { return }
-        withAnimation(Theme.select) { model.pendingTrash.removeAll { batch.contains($0) } }
-        if model.pendingTrash.isEmpty {
-            trashTimer?.cancel()
-            trashTimer = nil
+    /// Brings back everything the last removal took, in its old place.
+    func undoRemoval() {
+        guard let last = removalBatches.popLast() else { return }
+        let ids = Set(last.items.map(\.id))
+        withAnimation(Theme.select) { model.pendingRemovals.removeAll { ids.contains($0) } }
+        if let previous = removalBatches.last {
+            model.removalLabel = previous.trashing ? "Moved to Trash" : "Removed"
+        }
+        if model.pendingRemovals.isEmpty {
+            removalTimer?.cancel()
+            removalTimer = nil
         }
     }
 
-    /// Sends every pending download to the Trash. Also called when the app quits.
-    func finishTrash() {
-        trashTimer?.cancel()
-        trashTimer = nil
-        trashBatches.removeAll()
-        guard !model.pendingTrash.isEmpty else { return }
-        // Trash first, then stop hiding, so the cards never flash back.
-        downloadActions.moveToTrash(paths: model.pendingTrash)
-        model.pendingTrash.removeAll()
+    /// Makes every pending removal real. Also called when the app quits.
+    func finishRemovals() {
+        removalTimer?.cancel()
+        removalTimer = nil
+        let batches = removalBatches
+        removalBatches.removeAll()
+        guard !batches.isEmpty else { return }
+        // Act first, then stop hiding, so the cards never flash back.
+        for batch in batches {
+            downloadActions.finishRemoval(of: batch.items, trashing: batch.trashing)
+        }
+        model.pendingRemovals.removeAll()
     }
 
     // MARK: - Copy confirmation
@@ -437,8 +446,9 @@ final class NotchController {
         model.unseenDownloads = 0
 
         guard settings.showsDownloadPeek else { return }
-        // A batch finishing together reads "3 downloaded", not three flashes.
-        peekDownloads = model.phase == .peek && model.peek?.download != nil ? peekDownloads + 1 : 1
+        // A batch finishing together reads "3 downloaded", not three flashes —
+        // counted from the moment the first one is shown, not once it's on screen.
+        peekDownloads = peekTimer != nil && model.peek?.download != nil ? peekDownloads + 1 : 1
         showPeek(Peek(item, count: peekDownloads))
     }
 
@@ -651,8 +661,8 @@ final class NotchController {
         case "c" where model.tab == .downloads && (model.downloadCursor != nil || !model.downloadSelection.isEmpty):
             model.send(.copyFiles)
             return true
-        case "z" where model.tab == .downloads && !model.pendingTrash.isEmpty:
-            undoTrash()
+        case "z" where model.tab == .downloads && !model.pendingRemovals.isEmpty:
+            undoRemoval()
             return true
         case "z" where model.tab == .clipboard && !model.pendingDeletions.isEmpty:
             undoDelete()

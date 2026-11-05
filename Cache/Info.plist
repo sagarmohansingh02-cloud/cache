@@ -25,12 +25,14 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Cache watches your screenshot folder so each new screenshot appears in the notch.</string>
+	<string>Cache shows new screenshots, and anything you download to the Desktop, in the notch.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Cache watches your screenshot folder so each new screenshot appears in the notch.</string>
+	<string>Cache shows anything you download into Documents in the notch, so you can drag it straight to where it goes.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Cache shows what you download in the notch, so you can drag it straight to where it goes.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Sagarmohan Singh. All rights reserved.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Cache shows anything you download onto an external drive in the notch.</string>
 </dict>
 </plist>

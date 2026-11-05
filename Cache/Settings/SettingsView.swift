@@ -15,12 +15,16 @@ struct SettingsView: View {
     @State private var recentApps: [SourceApp] = []
     @State private var clearableCount = 0
     @State private var isConfirmingClear = false
+    @State private var isConfirmingClearDownloads = false
 
     var body: some View {
         Form {
             generalSection
             screenshotsSection
             downloadsSection
+            if settings.showsDownloads {
+                downloadSourcesSection
+            }
             captureSection
             historySection
             privacySection
@@ -120,24 +124,148 @@ struct SettingsView: View {
 
             if settings.showsDownloads {
                 Toggle("Flash the notch when a download finishes", isOn: $settings.showsDownloadPeek)
-                LabeledContent("Folder") {
-                    Text(downloadsFolderDescription)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(.secondary)
-                }
                 downloadsStatus
-                HStack {
-                    Button("Choose Folder…", action: chooseDownloadsFolder)
-                    if settings.downloadsFolderPath != nil {
-                        Button("Use the Downloads Folder") { settings.downloadsFolderPath = nil }
-                    }
+                LabeledContent {
+                    Button("Clear All…", role: .destructive) { isConfirmingClearDownloads = true }
+                        .disabled(downloads.rememberedCount == 0)
+                } label: {
+                    Text(downloads.rememberedCount == 1 ? "1 download in the notch" : "\(downloads.rememberedCount) downloads in the notch")
+                    Text("The files stay where they are — only the list is cleared.")
+                }
+                .confirmationDialog(
+                    downloads.rememberedCount == 1 ? "Clear 1 download from the notch?" : "Clear all \(downloads.rememberedCount) downloads from the notch?",
+                    isPresented: $isConfirmingClearDownloads
+                ) {
+                    Button("Clear All", role: .destructive) { downloads.clearAll() }
+                } message: {
+                    Text("Nothing is deleted: every file stays where it was saved. New downloads keep showing up.")
                 }
             }
         } header: {
             Text("Downloads")
         } footer: {
-            Text("New downloads wait in the notch's Downloads tab. Drag one out to put it anywhere — dropped on a Finder folder it moves there, as it would from the Finder; hold ⌥ to copy it instead.")
+            Text("Browsers, WhatsApp, Slack and AirDrop mark what they download, so Cache finds it in any folder or drive. Cache keeps only where each file is; drag one out to copy it anywhere.")
+        }
+    }
+
+    /// Every app downloads come from, with where they landed, each with its
+    /// own switch.
+    private var downloadSourcesSection: some View {
+        Section {
+            ForEach(downloads.sources) { source in
+                HStack(spacing: 10) {
+                    sourceIcon(source)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(source.name)
+                        Text(sourceDetail(source))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .help(sourceHelp(source))
+                    Spacer(minLength: 12)
+                    if source.isAddedFolder {
+                        Button {
+                            downloads.forget(source: source.id)
+                            settings.hiddenDownloadSources.removeAll { $0 == source.id }
+                            settings.downloadFolders.removeAll { "folder:" + $0 == source.id }
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop watching this folder. Its downloads leave the notch; the files stay.")
+                    }
+                    Toggle(source.name, isOn: showsSource(source.id))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+            }
+            LabeledContent {
+                Button("Add Folder…", action: addDownloadFolder)
+            } label: {
+                Text("Watch a folder")
+                Text("For an app that puts its name on nothing: anything new in the folder shows up.")
+            }
+        } header: {
+            Text("Show Downloads From")
+        } footer: {
+            Text("Switch an app off and its downloads leave the notch; the files stay where they are. Apps that put their name on nothing, like most video downloaders, show up under the folder they save to.")
+        }
+    }
+
+    private func showsSource(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { !settings.hiddenDownloadSources.contains(id) },
+            set: { shown in
+                if shown {
+                    settings.hiddenDownloadSources.removeAll { $0 == id }
+                } else if !settings.hiddenDownloadSources.contains(id) {
+                    settings.hiddenDownloadSources.append(id)
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func sourceIcon(_ source: DownloadsWatcher.Source) -> some View {
+        Group {
+            if let app = source.app, let icon = FileIcons.appIcon(named: app) {
+                Image(nsImage: icon).resizable()
+            } else if source.isFolder {
+                Image(nsImage: NSWorkspace.shared.icon(for: .folder)).resizable()
+            } else {
+                Image(systemName: source.app == nil ? "tray" : "app.dashed")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 22, height: 22)
+    }
+
+    /// Where its downloads are, and how many: "Downloads, Desktop · 12 downloads".
+    private func sourceDetail(_ source: DownloadsWatcher.Source) -> String {
+        let place: String?
+        if source.isFolder, let folder = source.folder {
+            place = abbreviated(folder)
+        } else if !source.places.isEmpty {
+            let named = source.places.prefix(3).joined(separator: ", ")
+            place = source.places.count > 3 ? "\(named) and \(source.places.count - 3) more" : named
+        } else {
+            place = source.folder.map(abbreviated)
+        }
+        let count = switch source.count {
+        case 0: place == nil ? "Nothing yet" : "nothing yet"
+        case 1: "1 download"
+        default: "\(source.count) downloads"
+        }
+        return [place, count].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Every folder in full, for the tooltip.
+    private func sourceHelp(_ source: DownloadsWatcher.Source) -> String {
+        if source.isFolder, let folder = source.folder { return abbreviated(folder) }
+        return source.places.isEmpty ? source.name : source.places.joined(separator: ", ")
+    }
+
+    private func abbreviated(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        return path == home || path.hasPrefix(home + "/") ? "~" + String(path.dropFirst(home.count)) : path
+    }
+
+    private func addDownloadFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Watch Folder"
+        panel.message = "Choose the folder an app saves its downloads to."
+        // Kept the way the file system spells it, so what is found inside
+        // counts under this folder.
+        if panel.runModal() == .OK, let url = panel.url {
+            let path = FolderAccess.canonicalPath(of: url)
+            if !settings.downloadFolders.contains(path) { settings.downloadFolders.append(path) }
         }
     }
 
@@ -145,12 +273,12 @@ struct SettingsView: View {
     private var downloadsStatus: some View {
         switch downloads.status {
         case .watching:
-            Label("Watching for new downloads", systemImage: "checkmark.circle.fill")
+            Label("Watching every folder for downloads", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-        case .connecting:
-            Label("Waiting for access to the folder…", systemImage: "clock")
+        case .starting:
+            Label("Waiting for access to your folders…", systemImage: "clock")
                 .foregroundStyle(.secondary)
-        case .needsAccess:
+        case .needsAccess(let folders):
             LabeledContent {
                 Button("Allow Access…") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
@@ -158,12 +286,12 @@ struct SettingsView: View {
                     }
                 }
             } label: {
-                Label("macOS is blocking this folder", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-            }
-        case .folderMissing:
-            Label("This folder doesn't exist", systemImage: "exclamationmark.triangle.fill")
+                Label(
+                    "macOS is blocking \(ListFormatter.localizedString(byJoining: folders.map(\.lastPathComponent)))",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
                 .foregroundStyle(.orange)
+            }
         case .off:
             EmptyView()
         }
@@ -238,7 +366,7 @@ struct SettingsView: View {
         Section("Privacy") {
             privacyLine("lock.fill", "Passwords are never saved. Anything a password manager marks as concealed is skipped before it is read.")
             privacyLine("internaldrive.fill", "Everything stays on this Mac. Clips live in Application Support; images live beside them.")
-            privacyLine("arrow.down.circle.fill", "Downloads stay where they are. Cache reads their names and pictures to show them and never copies them anywhere.")
+            privacyLine("arrow.down.circle.fill", "Downloads stay where they were saved. Cache recognises them by the marks macOS puts on downloaded files, and keeps only where each one is — never a copy.")
             privacyLine("wifi.slash", "No network access. No account, no sync, no analytics.")
             privacyLine("keyboard", "No keystroke monitoring. History comes from the system clipboard, not from watching you type.")
         }
@@ -258,24 +386,6 @@ struct SettingsView: View {
         let folder = ScreenshotWatcher.resolvedFolder(settings: settings)
         let path = folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         return settings.screenshotFolderPath == nil ? "\(path) (macOS setting)" : path
-    }
-
-    private var downloadsFolderDescription: String {
-        let folder = DownloadsWatcher.resolvedFolder(settings: settings)
-        return folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-    }
-
-    private func chooseDownloadsFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Watch Folder"
-        panel.message = "Choose the folder your browser saves downloads to."
-        panel.directoryURL = DownloadsWatcher.resolvedFolder(settings: settings)
-        if panel.runModal() == .OK, let url = panel.url {
-            settings.downloadsFolderPath = url.path
-        }
     }
 
     private func ignoreBinding(for kind: ClipKind) -> Binding<Bool> {

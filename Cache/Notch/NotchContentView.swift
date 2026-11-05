@@ -209,12 +209,9 @@ private struct TopBar: View {
 
             HStack(spacing: 8) {
                 if onDownloads {
-                    if !model.pendingTrash.isEmpty {
-                        UndoPill(label: "Moved to Trash") { downloads.undoTrash() }
+                    if !model.pendingRemovals.isEmpty {
+                        UndoPill(label: model.removalLabel) { downloads.undoRemoval() }
                             .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
-                    }
-                    RoundButton(symbol: "folder", isActive: false, help: "Open the Downloads folder") {
-                        downloads.openFolder()
                     }
                 } else {
                     if !model.pendingDeletions.isEmpty {

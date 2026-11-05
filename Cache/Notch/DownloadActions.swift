@@ -22,7 +22,7 @@ final class DownloadActions {
     // MARK: - Using a file
 
     /// In its own app, as a double-click in the Finder would. A download
-    /// still in progress is shown in the Finder instead.
+    /// still arriving is shown in the Finder instead.
     func open(_ item: DownloadItem) {
         guard !item.isInProgress else {
             reveal([item])
@@ -32,6 +32,7 @@ final class DownloadActions {
         controller?.close()
     }
 
+    /// Selected in a Finder window, wherever it was saved.
     func reveal(_ items: [DownloadItem]) {
         guard !items.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(items.map(\.url))
@@ -56,33 +57,40 @@ final class DownloadActions {
         controller?.confirmDownloadCopy(of: items.first?.id)
     }
 
-    /// Gone from the shelf at once, into the Trash a few seconds later — the
-    /// gap is the Undo. See `NotchController.trash(_:)`.
+    // MARK: - Taking things off the shelf
+
+    /// Off the shelf; the file stays where it is. Undoable for a few seconds.
+    func remove(_ items: [DownloadItem]) {
+        let saved = items.filter { !$0.isInProgress }
+        guard !saved.isEmpty else { return }
+        controller?.removeDownloads(saved, trashing: false)
+    }
+
+    /// The file itself to the Trash, and off the shelf. Undoable for a few
+    /// seconds — until then the file hasn't moved.
     func trash(_ items: [DownloadItem]) {
-        let finished = items.filter { !$0.isInProgress }
-        guard !finished.isEmpty else { return }
-        controller?.trash(finished)
+        let saved = items.filter { !$0.isInProgress }
+        guard !saved.isEmpty else { return }
+        controller?.removeDownloads(saved, trashing: true)
     }
 
-    func undoTrash() {
-        controller?.undoTrash()
+    func undoRemoval() {
+        controller?.undoRemoval()
     }
 
-    /// The real move, once an Undo has run out. To the Trash, as the Finder
-    /// does it — never deleted outright. Returns the paths that went.
-    @discardableResult
-    func moveToTrash(paths: [String]) -> [String] {
-        var moved: [String] = []
-        for path in paths {
-            do {
-                try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
-                moved.append(path)
-            } catch {
-                NSLog("Cache: could not move \(path) to the Trash — \(error.localizedDescription)")
+    /// The real removal, once its Undo has run out. Files go to the Trash,
+    /// as the Finder does it — never deleted outright.
+    func finishRemoval(of items: [DownloadItem], trashing: Bool) {
+        if trashing {
+            for item in items {
+                do {
+                    try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+                } catch {
+                    NSLog("Cache: could not move \(item.name) to the Trash — \(error.localizedDescription)")
+                }
             }
         }
-        watcher.forget(moved)
-        return moved
+        watcher.forget(items.map(\.id))
     }
 
     // MARK: - Picking and dragging
@@ -109,8 +117,7 @@ final class DownloadActions {
         picked(with: item).map(\.url)
     }
 
-    /// A drop anywhere uses the picks up. Where a file was moved, the shelf
-    /// follows the folder on its own.
+    /// A drop anywhere uses the picks up.
     func dragEnded(_ operation: NSDragOperation) {
         guard !operation.isEmpty, let model = controller?.model, !model.downloadSelection.isEmpty else { return }
         withAnimation(Theme.select) { model.downloadSelection.removeAll() }
@@ -132,7 +139,10 @@ final class DownloadActions {
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(several ? "Copy \(picked.count) Files" : "Copy") { [weak self] in self?.copy(picked) })
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem(several ? "Move \(picked.count) Files to Trash" : "Move to Trash") { [weak self] in
+        menu.addItem(ActionMenuItem(several ? "Remove \(picked.count) from Downloads" : "Remove from Downloads") { [weak self] in
+            self?.remove(picked)
+        })
+        menu.addItem(ActionMenuItem(several ? "Move \(picked.count) Files to Trash" : "Move File to Trash") { [weak self] in
             self?.trash(picked)
         })
         return menu
@@ -142,11 +152,6 @@ final class DownloadActions {
 
     func show(_ tab: NotchModel.Tab) {
         controller?.switchTab(to: tab)
-    }
-
-    func openFolder() {
-        NSWorkspace.shared.open(DownloadsWatcher.resolvedFolder(settings: settings))
-        controller?.close()
     }
 
     func registerStrip(_ scrollView: NSScrollView) {

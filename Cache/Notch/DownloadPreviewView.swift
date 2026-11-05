@@ -64,16 +64,19 @@ struct DownloadPreviewView: View {
                     .foregroundStyle(Theme.label)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                // Trimmed from the middle, so the folder at the end stays readable.
                 Text(metadata)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.secondaryLabel)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(item.url.path)
             }
 
             Spacer(minLength: 12)
 
             // Kept apart from the others, so no click meant for them lands on it.
-            DeleteButton(help: "Move to Trash") { actions.trash([item]) }
+            DeleteButton(help: "Move File to Trash") { actions.trash([item]) }
                 .padding(.trailing, 6)
 
             PillButton(title: "Show in Finder", isPrimary: false) { actions.reveal([item]) }
@@ -95,13 +98,14 @@ struct DownloadPreviewView: View {
         .frame(height: 62)
     }
 
-    /// `24.3 MB · drive.google.com · Google Chrome · 5 min ago`
+    /// `24.3 MB · drive.google.com · Chrome · 5 min ago · in ~/Desktop/Launch`
     private var metadata: String {
         var parts: [String] = []
         if let size = item.sizeLabel { parts.append(size) }
         if let site = item.site { parts.append(site) }
-        if let app = item.savedBy { parts.append(app == "sharingd" ? "AirDrop" : app) }
+        if let app = item.savedBy { parts.append(app) }
         parts.append(RelativeTime.string(for: item.addedAt))
+        parts.append("in \(item.folderPath)")
         return parts.joined(separator: " · ")
     }
 }
@@ -136,7 +140,7 @@ private struct PicturePreview: View {
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 96, height: 96)
-                    Text(item.kind == .folder ? "Open it to see inside, or drag the whole folder out." : "No preview for this kind of file.")
+                    Text("No preview for this kind of file.")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(Theme.secondaryLabel)
                 }

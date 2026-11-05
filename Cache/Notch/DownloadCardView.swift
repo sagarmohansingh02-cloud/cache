@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// One download on the shelf. Drag it to take the file anywhere, click to
+/// One download on the shelf. Drag it to copy the file anywhere, click to
 /// open it, ⌘-click to pick several and drag them out together.
 ///
 /// Built like a clipboard card — the picture fills it, the name and where it
@@ -78,7 +78,8 @@ struct DownloadCardView: View {
             .accessibilityAction { actions.open(item) }
             .accessibilityAction(named: "Show in Finder") { actions.reveal([item]) }
             .accessibilityAction(named: "Copy") { actions.copy([item]) }
-            .accessibilityAction(named: "Move to Trash") { actions.trash([item]) }
+            .accessibilityAction(named: "Remove from Downloads") { actions.remove([item]) }
+            .accessibilityAction(named: "Move File to Trash") { actions.trash([item]) }
     }
 
     // MARK: - Faces
@@ -159,13 +160,8 @@ struct DownloadCardView: View {
                 .foregroundStyle(Theme.label)
                 .padding(.horizontal, 12)
 
-                if let site = item.site {
-                    Text(site)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Theme.label.opacity(0.62))
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                }
+                FolderLine(name: item.folderName, tint: Theme.label.opacity(0.62))
+                    .padding(.horizontal, 12)
                 footer.padding(.top, 3)
             }
         }
@@ -186,14 +182,9 @@ struct DownloadCardView: View {
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .padding(.horizontal, 13)
-            if let site = item.site {
-                Text(site)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Theme.secondaryLabel)
-                    .lineLimit(1)
-                    .padding(.horizontal, 13)
-                    .padding(.top, 1)
-            }
+            FolderLine(name: item.folderName, tint: Theme.secondaryLabel)
+                .padding(.horizontal, 13)
+                .padding(.top, 1)
             footer.padding(.top, 5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -272,7 +263,7 @@ struct DownloadCardView: View {
     private var statusLine: String {
         var parts = ["Downloading"]
         if let size = item.sizeLabel { parts.append(size) }
-        if let site = item.site { parts.append(site) }
+        parts.append("into \(item.folderName)")
         return parts.joined(separator: " · ")
     }
 
@@ -307,7 +298,7 @@ struct DownloadCardView: View {
     }
 
     /// Top left: the ⌘1–9 badge while ⌘ is held, a tick on a picked card,
-    /// otherwise Move to Trash under the pointer.
+    /// otherwise Remove under the pointer — off the shelf, file untouched.
     @ViewBuilder
     private func leadingCorner(isPicked: Bool) -> some View {
         if model.showsShortcutHints, let shortcutNumber {
@@ -315,7 +306,7 @@ struct DownloadCardView: View {
         } else if isPicked {
             PickedBadge().padding(8).transition(.scale(scale: 0.6).combined(with: .opacity))
         } else if isHovered && !item.isInProgress {
-            CornerButton(symbol: "trash", help: "Move to Trash", isDestructive: true) { actions.trash([item]) }
+            CornerButton(symbol: "xmark", help: "Remove from Downloads — the file stays where it is") { actions.remove([item]) }
                 .padding(8)
                 .transition(.opacity)
         }
@@ -378,6 +369,25 @@ struct DownloadCardView: View {
 }
 
 // MARK: - Small parts
+
+/// Where the file is — downloads can be saved into any folder, so the card
+/// says which.
+private struct FolderLine: View {
+    let name: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "folder")
+                .font(.system(size: 10, weight: .semibold))
+            Text(name)
+                .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(tint)
+    }
+}
 
 private struct PickedBadge: View {
     var body: some View {

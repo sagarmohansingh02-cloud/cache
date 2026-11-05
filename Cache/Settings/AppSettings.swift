@@ -29,8 +29,9 @@ final class AppSettings {
         static let showsCopyPeek = "showsCopyPeek"
         static let didSetUpLaunchAtLogin = "didSetUpLaunchAtLogin"
         static let showsDownloads = "showsDownloads"
-        static let downloadsFolderPath = "downloadsFolderPath"
         static let showsDownloadPeek = "showsDownloadPeek"
+        static let downloadFolders = "downloadFolders"
+        static let hiddenDownloadSources = "hiddenDownloadSources"
     }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -121,18 +122,11 @@ final class AppSettings {
     }
 
     /// The notch's Downloads tab. On unless turned off: the first time it
-    /// runs, macOS asks for access to the Downloads folder, naming the reason.
+    /// runs, macOS asks for access to Downloads, Desktop and Documents —
+    /// downloads can be saved into any of them — naming the reason.
     var showsDownloads: Bool {
         didSet {
             defaults.set(showsDownloads, forKey: Keys.showsDownloads)
-            onDownloadsSettingsChanged?()
-        }
-    }
-
-    /// A folder chosen in Settings; nil means the Downloads folder.
-    var downloadsFolderPath: String? {
-        didSet {
-            defaults.set(downloadsFolderPath, forKey: Keys.downloadsFolderPath)
             onDownloadsSettingsChanged?()
         }
     }
@@ -142,7 +136,27 @@ final class AppSettings {
         didSet { defaults.set(showsDownloadPeek, forKey: Keys.showsDownloadPeek) }
     }
 
+    /// Folders the user named where an app saves its downloads without
+    /// marking them — anything new inside shows up as a download.
+    var downloadFolders: [String] {
+        didSet {
+            defaults.set(downloadFolders, forKey: Keys.downloadFolders)
+            onDownloadsSettingsChanged?()
+        }
+    }
+
+    /// Apps — and folders, standing in for apps that name themselves
+    /// nowhere — switched off in Settings: their downloads stay out of the
+    /// notch. Keys as in `DownloadRecord.sourceKey`.
+    var hiddenDownloadSources: [String] {
+        didSet {
+            defaults.set(hiddenDownloadSources, forKey: Keys.hiddenDownloadSources)
+            onDownloadSourcesChanged?()
+        }
+    }
+
     @ObservationIgnored var onDownloadsSettingsChanged: (() -> Void)?
+    @ObservationIgnored var onDownloadSourcesChanged: (() -> Void)?
 
     private init() {
         defaults.register(defaults: [
@@ -166,7 +180,8 @@ final class AppSettings {
         opensOnHover = defaults.bool(forKey: Keys.opensOnHover)
         showsCopyPeek = defaults.bool(forKey: Keys.showsCopyPeek)
         showsDownloads = defaults.bool(forKey: Keys.showsDownloads)
-        downloadsFolderPath = defaults.string(forKey: Keys.downloadsFolderPath)
         showsDownloadPeek = defaults.bool(forKey: Keys.showsDownloadPeek)
+        downloadFolders = defaults.stringArray(forKey: Keys.downloadFolders) ?? []
+        hiddenDownloadSources = defaults.stringArray(forKey: Keys.hiddenDownloadSources) ?? []
     }
 }

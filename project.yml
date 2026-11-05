@@ -36,9 +36,10 @@ targets:
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: "Copyright © 2026 Sagarmohan Singh. All rights reserved."
         # Shown in the macOS prompt when Cache first opens the screenshot folder.
-        NSDesktopFolderUsageDescription: "Cache watches your screenshot folder so each new screenshot appears in the notch."
-        NSDocumentsFolderUsageDescription: "Cache watches your screenshot folder so each new screenshot appears in the notch."
+        NSDesktopFolderUsageDescription: "Cache shows new screenshots, and anything you download to the Desktop, in the notch."
+        NSDocumentsFolderUsageDescription: "Cache shows anything you download into Documents in the notch, so you can drag it straight to where it goes."
         NSDownloadsFolderUsageDescription: "Cache shows what you download in the notch, so you can drag it straight to where it goes."
+        NSRemovableVolumesUsageDescription: "Cache shows anything you download onto an external drive in the notch."
 
     entitlements:
       path: Cache/Cache.entitlements

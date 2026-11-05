@@ -1,104 +1,91 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// One thing in the Downloads folder, read off the disk.
-///
-/// A value, not a database row: the shelf is a live view of the folder, so it
-/// shows whatever is there now. Move a file out in the Finder and it leaves
-/// the shelf too; nothing about downloads is stored.
+/// One download on the shelf: a file some app saved, anywhere on this Mac.
 struct DownloadItem: Identifiable, Equatable, Sendable {
-    /// The path of the finished file — or, while it downloads, the path it
-    /// will have. A card keeps its place when the browser renames the
-    /// finished file into place.
+    /// Stays the same for as long as the shelf remembers the download, even
+    /// when the file is moved or renamed.
     let id: String
-    /// Where it is on disk right now: the browser's temporary file while it
-    /// downloads, the file itself after.
+    /// Where the file is now — the downloading app's temporary file, while
+    /// it is still arriving.
     let url: URL
     let name: String
     let kind: DownloadKind
+    /// When it landed — or, while it is arriving, when it began.
     let addedAt: Date
     let modifiedAt: Date
     let byteSize: Int?
-    /// How many things are inside, for a folder.
-    let itemCount: Int?
-    /// Still being written by the browser.
+    /// Still being written by the app downloading it.
     let isInProgress: Bool
     /// 0–1, when the download says how far along it is.
     let progress: Double?
     /// The site, as the browser recorded it — "drive.google.com".
     let site: String?
-    /// The app that saved it, as macOS recorded it — "Google Chrome".
+    /// The app that saved it — "Chrome", "Slack", "AirDrop".
     let savedBy: String?
 }
 
 extension DownloadItem {
-    /// "24.3 MB" the way the Finder says it, or "12 items" for a folder.
+    /// "24.3 MB", the way the Finder says it.
     var sizeLabel: String? {
-        if let itemCount { return itemCount == 1 ? "1 item" : "\(itemCount.formatted()) items" }
         guard let byteSize, byteSize > 0 else { return nil }
         return ByteCountFormatter.string(fromByteCount: Int64(byteSize), countStyle: .file)
     }
 
+    /// The folder it is in — "Downloads", "Launch Film".
+    var folderName: String {
+        url.deletingLastPathComponent().lastPathComponent
+    }
+
+    /// The folder spelled out from home — "~/Desktop/Projects/Launch Film".
+    var folderPath: String {
+        url.deletingLastPathComponent().path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
+
     /// Case- and diacritic-insensitive, like the Finder.
     func matches(_ query: String) -> Bool {
-        for field in [name, site, savedBy, kind.pluralName] {
+        for field in [name, site, savedBy, kind.pluralName, folderName] {
             if let field, field.localizedStandardContains(query) { return true }
         }
         return false
     }
 }
 
-// MARK: - Reading the disk (any thread)
+// MARK: - Downloads still arriving (any thread)
 
 extension DownloadItem {
     /// The names browsers download under before renaming the finished file:
     /// Chrome and its relatives, Safari's bundle, Firefox, Opera.
     nonisolated static let partialExtensions: Set<String> = ["crdownload", "download", "part", "partial", "opdownload"]
 
-    /// Everything the shelf shows about one item, or nil for things it
-    /// leaves out — hidden files and the folder's own housekeeping.
-    nonisolated static func read(at url: URL) -> DownloadItem? {
-        let fileName = url.lastPathComponent
-        guard !fileName.hasPrefix("."), fileName != "Icon\r" else { return nil }
+    /// A download still being written: the browser's temporary file, or
+    /// Safari's bundle around it. Nil once it is gone.
+    nonisolated static func readPartial(at url: URL) -> DownloadItem? {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
+        guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
 
-        let keys: Set<URLResourceKey> = [
-            .isDirectoryKey, .isPackageKey, .isHiddenKey, .fileSizeKey, .contentTypeKey,
-            .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey,
-        ]
-        guard let values = try? url.resourceValues(forKeys: keys), values.isHidden != true else { return nil }
-
-        let isDirectory = values.isDirectory ?? false
-        let isPartial = partialExtensions.contains(url.pathExtension.lowercased())
-        let finalURL = isPartial ? url.deletingPathExtension() : url
-        let finalName = finalURL.lastPathComponent
-        let finalExtension = DownloadKind.normalizedExtension(of: finalName)
-        let isFolder = isDirectory && values.isPackage != true && !isPartial
-
-        var byteSize = isDirectory ? nil : values.fileSize
+        let finalName = url.deletingPathExtension().lastPathComponent
+        let ext = DownloadKind.normalizedExtension(of: finalName)
+        var byteSize = values.isDirectory == true ? nil : values.fileSize
         var progress: Double?
-        if isPartial && isDirectory {
+        if values.isDirectory == true {
             (byteSize, progress) = safariProgress(in: url)
         }
-
-        let type = isPartial
-            ? UTType(filenameExtension: finalExtension)
-            : (values.contentType ?? UTType(filenameExtension: finalExtension))
-        let added = values.addedToDirectoryDate ?? values.creationDate ?? .distantPast
-        let origin = DownloadOrigin(reading: url)
+        let marks = DownloadMarks(path: url.path)
+        let started = values.creationDate ?? Date()
 
         return DownloadItem(
-            id: finalURL.path,
+            id: "arriving:" + url.path,
             url: url,
             name: finalName,
-            kind: DownloadKind.of(extension: finalExtension, type: type, isFolder: isFolder),
-            addedAt: added,
-            modifiedAt: values.contentModificationDate ?? added,
+            kind: DownloadKind.of(extension: ext, type: UTType(filenameExtension: ext)),
+            addedAt: started,
+            modifiedAt: values.contentModificationDate ?? started,
             byteSize: byteSize,
-            itemCount: isFolder ? visibleItemCount(in: url) : nil,
-            isInProgress: isPartial,
+            isInProgress: true,
             progress: progress,
-            site: origin.site,
-            savedBy: origin.app
+            site: marks.site,
+            savedBy: marks.displayApp
         )
     }
 
@@ -113,35 +100,81 @@ extension DownloadItem {
         guard let soFar, let total, total > 0 else { return (soFar, nil) }
         return (soFar, min(1, Double(soFar) / Double(total)))
     }
-
-    private nonisolated static func visibleItemCount(in folder: URL) -> Int? {
-        (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.filter { !$0.hasPrefix(".") }.count
-    }
 }
 
-// MARK: - Where it came from
+// MARK: - The marks of a download
 
-/// What the browser wrote onto the file about where it came from.
-struct DownloadOrigin: Sendable {
-    var site: String?
+/// What macOS and the downloading app write onto a file about where it came
+/// from — which is how a download is recognised in any folder, not only in
+/// Downloads.
+///
+/// `com.apple.quarantine` reads "flags;time;app;id". Browsers, AirDrop, Mail
+/// and Messages set the download flag; apps that receive files, like Slack
+/// and LocalSend, mark them as their own without it. The id is the
+/// download's own: a copy, a move, or the files unpacked from a downloaded
+/// archive all carry it unchanged.
+struct DownloadMarks: Equatable, Sendable {
+    var flags: Int?
+    /// When the file was marked: the moment it was downloaded.
+    var date: Date?
     var app: String?
+    var downloadID: String?
+    /// The first address in kMDItemWhereFroms: the file itself.
+    var source: String?
+    /// The page it was on, reduced to the site.
+    var site: String?
 
-    nonisolated init(reading url: URL) {
-        // kMDItemWhereFroms: the file's own address, then the page it was on.
-        if let data = Self.extendedAttribute("com.apple.metadata:kMDItemWhereFroms", of: url),
+    /// The flag browsers, AirDrop, Mail and Messages set.
+    static let downloadFlag = 0x0001
+
+    /// Apps that receive files and mark them only as their own.
+    static let receivingApps: Set<String> = [
+        "Slack", "LocalSend", "WhatsApp", "Telegram", "Discord", "Signal", "Messages", "Mail",
+        "sharingd", "AirDrop", "Microsoft Teams", "zoom.us",
+    ]
+
+    nonisolated init(path: String) {
+        if let data = Self.extendedAttribute("com.apple.quarantine", of: path),
+           let value = String(data: data, encoding: .utf8) {
+            let fields = value.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
+            if fields.count > 0 { flags = Int(fields[0], radix: 16) }
+            if fields.count > 1, let seconds = Int(fields[1], radix: 16), seconds > 0 {
+                date = Date(timeIntervalSince1970: TimeInterval(seconds))
+            }
+            if fields.count > 2, !fields[2].isEmpty { app = fields[2].replacingOccurrences(of: "\\x20", with: " ") }
+            if fields.count > 3, !fields[3].isEmpty { downloadID = fields[3] }
+        }
+        if let data = Self.extendedAttribute("com.apple.metadata:kMDItemWhereFroms", of: path),
            let froms = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String] {
+            source = froms.first
             let hosts = froms.compactMap { URL(string: $0)?.host(percentEncoded: false) }.filter { !$0.isEmpty }
             // The page names the site better than the server behind the file:
             // drive.google.com, not drive.usercontent.google.com.
             let host = hosts.count > 1 ? hosts[1] : hosts.first
             site = host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
         }
-        // com.apple.quarantine: "flags;time;app;id".
-        if let data = Self.extendedAttribute("com.apple.quarantine", of: url),
-           let value = String(data: data, encoding: .utf8) {
-            let fields = value.split(separator: ";", omittingEmptySubsequences: false)
-            if fields.count > 2, !fields[2].isEmpty { app = String(fields[2]) }
+    }
+
+    /// Downloaded, as far as the marks say.
+    var isDownload: Bool {
+        if source != nil { return true }
+        guard let flags else { return false }
+        return flags & Self.downloadFlag != 0 || app.map(Self.receivingApps.contains) == true
+    }
+
+    /// The app's name as people know it — AirDrop writes "sharingd".
+    var displayApp: String? {
+        app == "sharingd" ? "AirDrop" : app
+    }
+
+    /// What every copy of this download shares. With an id, that is the id;
+    /// without one, the moment, the app, the name and the size together.
+    func signature(name: String, size: Int) -> String {
+        if let downloadID { return "id:" + downloadID }
+        if flags != nil {
+            return "mark:\(Int(date?.timeIntervalSince1970 ?? 0))|\(app ?? "")|\(name)|\(size)"
         }
+        return "from:\(source ?? "")|\(name)|\(size)"
     }
 
     /// Browsers stamp their name on what they download, not their bundle ID —
@@ -156,6 +189,10 @@ struct DownloadOrigin: Sendable {
         "Dia": "company.thebrowser.dia",
         "Microsoft Edge": "com.microsoft.edgemac",
         "Brave Browser": "com.brave.Browser",
+        "Brave": "com.brave.Browser",
+        "Comet": "ai.perplexity.comet",
+        // Safari's web apps in the Dock.
+        "Web App": "com.apple.Safari",
         "Opera": "com.operasoftware.Opera",
         "Vivaldi": "com.vivaldi.Vivaldi",
         "sharingd": "com.apple.finder.Open-AirDrop",
@@ -168,13 +205,12 @@ struct DownloadOrigin: Sendable {
         "Telegram": "ru.keepcoder.Telegram",
     ]
 
-    private nonisolated static func extendedAttribute(_ name: String, of url: URL) -> Data? {
-        url.withUnsafeFileSystemRepresentation { path -> Data? in
-            guard let path else { return nil }
-            let length = getxattr(path, name, nil, 0, 0, 0)
+    private nonisolated static func extendedAttribute(_ name: String, of path: String) -> Data? {
+        path.withCString { cPath -> Data? in
+            let length = getxattr(cPath, name, nil, 0, 0, XATTR_NOFOLLOW)
             guard length > 0 else { return nil }
             var data = Data(count: length)
-            let read = data.withUnsafeMutableBytes { getxattr(path, name, $0.baseAddress, length, 0, 0) }
+            let read = data.withUnsafeMutableBytes { getxattr(cPath, name, $0.baseAddress, length, 0, XATTR_NOFOLLOW) }
             return read > 0 ? data.prefix(read) : nil
         }
     }
@@ -193,8 +229,6 @@ enum DownloadKind: String, CaseIterable, Sendable {
     case preset
     case font
     case archive
-    case app
-    case folder
     case other
 
     /// Chip label.
@@ -207,8 +241,6 @@ enum DownloadKind: String, CaseIterable, Sendable {
         case .preset: "Presets"
         case .font: "Fonts"
         case .archive: "Archives"
-        case .app: "Apps"
-        case .folder: "Folders"
         case .other: "Other"
         }
     }
@@ -224,13 +256,11 @@ enum DownloadKind: String, CaseIterable, Sendable {
         "ppt", "pptx", "key", "epub", "srt", "vtt", "json", "xml", "html", "htm",
     ]
 
-    nonisolated static func of(extension ext: String, type: UTType?, isFolder: Bool) -> DownloadKind {
-        if isFolder { return .folder }
+    nonisolated static func of(extension ext: String, type: UTType?) -> DownloadKind {
         if presetExtensions.contains(ext) { return .preset }
         // Office files are zips underneath; named here so they never count as archives.
         if documentExtensions.contains(ext) { return .document }
         guard let type else { return .other }
-        if type.conforms(to: .application) || type.conforms(to: .applicationBundle) { return .app }
         if type.conforms(to: .font) { return .font }
         if type.conforms(to: .image) { return .image }
         // Audio before video: an .m4a is an MPEG-4 file too.

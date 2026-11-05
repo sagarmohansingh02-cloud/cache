@@ -67,9 +67,11 @@ final class NotchModel {
     /// Downloads that finished while the Downloads tab was not on screen —
     /// the count on its tab.
     var unseenDownloads = 0
-    /// Downloads on their way to the Trash. Hidden from the shelf but still
-    /// in the folder until their Undo runs out.
-    var pendingTrash: [String] = []
+    /// Downloads on their way off the shelf — or with their file, to the
+    /// Trash. Hidden, but nothing has happened yet until their Undo runs out.
+    var pendingRemovals: [String] = []
+    /// What the Undo pill says happened.
+    var removalLabel = "Removed"
     /// The download that was just copied, showing its confirmation.
     var copiedDownloadID: String?
 

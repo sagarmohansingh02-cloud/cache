@@ -41,9 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         downloads.onArrival = { [weak notch] item in notch?.didDownload(item) }
         settings.onScreenshotSettingsChanged = { [weak watcher] in watcher?.sync() }
         settings.onDownloadsSettingsChanged = { [weak downloads, weak notch] in
-            downloads?.sync()
+            downloads?.reload()
             if !settings.showsDownloads { notch?.switchTab(to: .clipboard) }
         }
+        settings.onDownloadSourcesChanged = { [weak downloads] in downloads?.sourcesChanged() }
         notch.showSettings = { [weak settingsWindow] in settingsWindow?.show() }
 
         // Capture runs from launch, whether or not anything is ever opened.
@@ -71,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // A delete still waiting out its Undo is final once the app quits.
         notch?.finishDeletions()
-        notch?.finishTrash()
+        notch?.finishRemovals()
         watcher?.stop()
         downloads?.stop()
         monitor?.stop()

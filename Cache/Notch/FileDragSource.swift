@@ -2,14 +2,13 @@ import AppKit
 import SwiftUI
 
 /// The part of a download card the mouse talks to: a click opens the file,
-/// ⌘-click picks it, a drag carries the real file out — into a Finder
-/// folder, an editing app's project, a message.
+/// ⌘-click picks it, a drag carries a copy out — into a Finder folder, an
+/// editing app's project, a message.
 ///
-/// **Why AppKit and not SwiftUI's `onDrag`.** SwiftUI's drag only ever offers
-/// a *copy*. A drag that starts here offers what a drag out of a Finder window
-/// offers, so the Finder treats it the same way: dropped on a folder on the
-/// same disk the file moves there, ⌥ makes a copy instead, ⌘⌥ an alias. Apps
-/// that aren't the Finder simply receive the file.
+/// A drag only ever *copies*: dropped anywhere, the file is copied there and
+/// the original stays where it was downloaded, so the shelf never loses it.
+/// It's AppKit rather than SwiftUI's `onDrag` so it can carry several files
+/// at once, with its own picture, and say exactly which operation it allows.
 ///
 /// The view is transparent and sits over the card. It only listens; the card
 /// underneath does all the drawing.
@@ -131,12 +130,14 @@ final class FileDragView: NSView, NSDraggingSource {
     // MARK: - NSDraggingSource
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        // Dropped back on Cache's own panel, a file has nowhere to go.
-        context == .outsideApplication ? [.copy, .move, .link, .generic] : []
+        // Copy only: the Finder then copies even within one disk, where it
+        // would otherwise move. Dropped back on Cache's own panel, a file has
+        // nowhere to go.
+        context == .outsideApplication ? .copy : []
     }
 
-    /// The Finder moves or copies the file itself; nothing is left for Cache
-    /// to do but notice.
+    /// The Finder or the receiving app makes the copy itself; nothing is left
+    /// for Cache to do but notice.
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         isDragging = false
         mouseDownEvent = nil

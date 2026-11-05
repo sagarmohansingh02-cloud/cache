@@ -1,189 +1,272 @@
-import CoreServices
+import AppKit
 import Foundation
 import Observation
 
-/// Keeps the Downloads shelf in step with the Downloads folder.
+/// Notices every download, from any app into any folder, and remembers where
+/// each one is.
 ///
-/// The shelf is a live view of the folder, newest first, the way the Dock's
-/// Downloads stack orders it. Nothing is copied or stored: a file moved out
-/// in the Finder leaves the shelf, and downloads made while Cache was not
-/// running are there when it starts.
-///
-/// The folder is listed once when watching starts. After that FSEvents names
-/// each file that changes, and only those are looked at again — the folder is
-/// never re-read on a timer.
+/// What counts as a download is decided by the marks macOS writes onto
+/// downloaded files (see `DownloadMarks`), not by which folder a file lands
+/// in — Chrome saving into a project folder, Slack saving to the Desktop and
+/// AirDrop dropping into Downloads all count. Only the location is kept,
+/// never a copy, and the shelf follows a file the Finder moves.
 @MainActor
 @Observable
 final class DownloadsWatcher {
     enum Status: Equatable {
         case off
-        case connecting(URL)
-        case watching(URL)
-        /// macOS privacy settings are keeping Cache out of the folder.
-        case needsAccess(URL)
-        case folderMissing(URL)
+        case starting
+        case watching
+        /// macOS is keeping Cache out of folders downloads often land in.
+        case needsAccess([URL])
+    }
 
-        var folder: URL? {
-            switch self {
-            case .off: nil
-            case .connecting(let url), .watching(let url), .needsAccess(let url), .folderMissing(let url): url
-            }
-        }
+    /// Where to look.
+    struct Places: Equatable {
+        /// Watched with everything under them: the home folder and each local disk.
+        var roots: [URL]
+        /// Where apps that mark nothing save what they download. Anything new
+        /// inside counts, marked or not.
+        var folders: [Folder]
+        /// Folders macOS asks permission for. Each is touched once at the
+        /// start, so the questions come together rather than mid-download.
+        var protected: [URL]
+        /// Never watched: far too busy, and nothing is downloaded into them.
+        var excluded: [URL]
+    }
+
+    /// See `DownloadScanner.FolderRule`.
+    struct Folder: Equatable {
+        var url: URL
+        var app: String?
+        var within: String?
+        var kinds: Set<DownloadKind>?
+        var takesEverything = false
     }
 
     private(set) var status: Status = .off
-    /// The newest downloads, newest first — at most `shelfLimit` of them.
+    /// Downloads still arriving, then the remembered ones, newest first.
     private(set) var items: [DownloadItem] = []
-    /// How many older things the folder holds than the shelf shows.
-    private(set) var overflow = 0
-    /// The folder has been listed at least once, so an empty shelf really is empty.
+    /// The shelf has been read, so an empty one really is empty.
     private(set) var isReady = false
-    /// How far along each download is, by its path on disk, as the browser
+    /// How far along each arriving download is, by its path, as its browser
     /// reports it — the same reports the Finder draws its progress bars from.
     private(set) var reportedProgress: [String: Double] = [:]
+    /// Every app downloads have come from, and every folder watched for apps
+    /// that name themselves nowhere — the list Settings turns on and off.
+    private(set) var sources: [Source] = []
 
-    /// A download finished. Called once per file, for files that are new —
-    /// not for the backlog already in the folder, and not for a file renamed
-    /// in the Finder.
+    /// How many finished downloads the notch shows.
+    var rememberedCount: Int { items.lazy.filter { !$0.isInProgress }.count }
+
+    /// A download finished. Called once per download.
     @ObservationIgnored var onArrival: ((DownloadItem) -> Void)?
+    /// Set, so a test build can watch a scratch folder instead.
+    @ObservationIgnored var placesOverride: (() -> Places)?
 
     @ObservationIgnored private let settings: AppSettings
-
-    @ObservationIgnored private var stream: FSEventStreamRef?
-    @ObservationIgnored private var folder: URL?
-    @ObservationIgnored private var folderPath = ""
-    @ObservationIgnored private var isProbing = false
+    @ObservationIgnored private var scanner: DownloadScanner?
+    @ObservationIgnored private var scannerPlaces: DownloadScanner.Places?
+    @ObservationIgnored private var records: [DownloadRecord]
+    /// Downloads taken off the shelf, by signature, and when — so opening a
+    /// removed file, which rewrites its attributes, doesn't bring it back.
+    @ObservationIgnored private var dismissed: [String: Date]
+    /// Remembered downloads on a disk that is unplugged, or in a folder
+    /// macOS has closed — hidden, not forgotten.
+    @ObservationIgnored private var unreachable: Set<UUID> = []
+    @ObservationIgnored private var partials: [String: DownloadItem] = [:]
+    @ObservationIgnored private var isStarting = false
     @ObservationIgnored private var recheckTimer: Timer?
-    @ObservationIgnored private var scanGeneration = 0
-    @ObservationIgnored private var lastFullScan = Date.distantPast
+    @ObservationIgnored private var lastRefresh = Date.distantPast
+    @ObservationIgnored private var volumeObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var progressSubscribers: [String: Any] = [:]
+    @ObservationIgnored private var progressObservations: [String: NSKeyValueObservation] = [:]
 
-    /// Everything in the folder, by its path on disk.
-    @ObservationIgnored private var entries: [String: DownloadItem] = [:]
-    @ObservationIgnored private var pending: [String: DispatchWorkItem] = [:]
-    @ObservationIgnored private var settling: [String: DispatchWorkItem] = [:]
-    /// Downloads already announced, so a file touched again isn't news twice.
-    @ObservationIgnored private var announced: Set<String> = []
-    /// Downloads seen while the browser was still writing them. Whenever one
-    /// of these turns up finished, it has just arrived — however long ago the
-    /// download began.
-    @ObservationIgnored private var seenInProgress: Set<String> = []
-
-    @ObservationIgnored private var progressSubscriber: Any?
-    @ObservationIgnored private var progressObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
-
-    /// Enough to scroll back through a few days of downloads, few enough
-    /// that the strip stays light.
-    static let shelfLimit = 100
-    /// Only files added to the folder this recently can be announced.
-    private static let arrivalWindow: TimeInterval = 15 * 60
-    /// A file written to this recently may still be being written.
-    private static let settleTime: TimeInterval = 0.8
-    /// How often to look again for a folder that is blocked or missing.
+    /// The shelf remembers this many downloads; the oldest go first.
+    static let recordLimit = 300
+    /// How often to ask again about folders macOS has closed.
     private static let recheckInterval: TimeInterval = 5
+    /// Longer than any file counts as newly downloaded, so after this a
+    /// removed download could not come back anyway.
+    private static let dismissalMemory: TimeInterval = 24 * 3_600
 
     init(settings: AppSettings) {
         self.settings = settings
+        self.records = DownloadLog.load()
+        let cutoff = Date().addingTimeInterval(-Self.dismissalMemory)
+        self.dismissed = DownloadLog.loadDismissed().filter { $0.value > cutoff }
+        rebuildSources()
     }
 
     // MARK: - Lifecycle
 
-    /// Start, stop or re-point to match the settings. Cheap when nothing has
-    /// changed, so it is safe to call often.
+    /// Start or stop to match the settings. Cheap when nothing has changed,
+    /// so it is safe to call often.
     func sync() {
         guard settings.showsDownloads else {
             stop()
             status = .off
-            entries.removeAll()
-            if !items.isEmpty { items = [] }
-            overflow = 0
             isReady = false
+            if !items.isEmpty { items = [] }
             return
         }
-        // A permission prompt may be on screen; don't stack another probe.
-        guard !isProbing else { return }
+        observeVolumes()
+        guard !isStarting, status != .watching || scanner == nil else { return }
+        start()
+    }
 
-        let desired = Self.resolvedFolder(settings: settings)
-        if case .watching(let url) = status, url == desired, stream != nil { return }
-        connect(to: desired)
+    /// The settings changed — on, off, or the folders to watch.
+    func reload() {
+        guard settings.showsDownloads else {
+            sync()
+            return
+        }
+        observeVolumes()
+        guard !isStarting else { return }
+        start()
     }
 
     func stop() {
-        detach()
-        folder = nil
+        scanner?.stop()
+        scanner = nil
+        scannerPlaces = nil
+        partials.removeAll()
         stopRecheckTimer()
+        unsubscribeFromAllProgress()
+        let center = NSWorkspace.shared.notificationCenter
+        volumeObservers.forEach(center.removeObserver)
+        volumeObservers.removeAll()
+        // Quitting: the last saves must land before the app is gone.
+        DownloadLog.flush()
     }
 
-    /// Lists the whole folder again if it has been a while — a safety net
-    /// under FSEvents, run as the panel opens. One listing, off the main
-    /// thread, and the shelf only changes if the folder did.
-    func refreshIfStale() {
-        guard case .watching = status, Date().timeIntervalSince(lastFullScan) > 60 else { return }
-        rescan(announcing: true)
+    /// Checks every remembered download is still there — following any the
+    /// Finder moved, forgetting any that were deleted. Off the main thread,
+    /// run as the panel opens, at most every ten seconds.
+    func refresh(force: Bool = false) {
+        guard force || Date().timeIntervalSince(lastRefresh) > 10, !records.isEmpty else { return }
+        lastRefresh = Date()
+        let snapshot = records
+        DispatchQueue.global(qos: .utility).async {
+            let results = snapshot.map { record -> (UUID, Location, Int?, Date?) in
+                let location = Self.locate(record)
+                guard case .here(let url) = location else { return (record.id, location, nil, nil) }
+                let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                return (record.id, location, values?.fileSize, values?.contentModificationDate)
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.applyRefresh(results) }
+            }
+        }
     }
 
-    /// Drops files Cache has just sent to the Trash, without waiting for
-    /// FSEvents to report it — so their cards don't flash back for a moment.
-    func forget(_ paths: [String]) {
-        for path in paths { entries[path] = nil }
+    /// Takes downloads off the shelf, for good. The files stay where they are.
+    func forget(_ ids: [String]) {
+        let doomed = Set(ids)
+        dismiss(records.filter { doomed.contains($0.id.uuidString) })
+        records.removeAll { doomed.contains($0.id.uuidString) }
+        recordsChanged()
         publish()
     }
 
-    func progress(for item: DownloadItem) -> Double? {
-        item.progress ?? reportedProgress[item.url.path] ?? reportedProgress[item.id]
+    /// Empties the shelf. Nothing on disk changes.
+    func clearAll() {
+        dismiss(records)
+        records.removeAll()
+        unreachable.removeAll()
+        recordsChanged()
+        publish()
     }
 
-    // MARK: - Connecting
+    /// An app was switched on or off in Settings.
+    func sourcesChanged() {
+        rebuildSources()
+        publish()
+    }
 
-    /// Checks access off the main thread: the first touch of the Downloads
-    /// folder is what makes macOS ask for permission, and that call blocks
-    /// until the user answers.
-    private func connect(to desired: URL) {
-        detach()
-        folder = desired
-        // Re-checking a folder already known to be blocked keeps its status,
-        // so the notch doesn't flicker every few seconds while it waits.
-        if status.folder != desired {
-            status = .connecting(desired)
-            isReady = false
-        }
-        isProbing = true
+    /// A watched folder was removed in Settings: what was found in it leaves
+    /// the shelf too. The files stay where they are.
+    func forget(source key: String) {
+        let gone = records.filter { $0.sourceKey == key }
+        guard !gone.isEmpty else { return }
+        dismiss(gone)
+        records.removeAll { $0.sourceKey == key }
+        recordsChanged()
+        publish()
+    }
+
+    private func dismiss(_ gone: [DownloadRecord]) {
+        guard !gone.isEmpty else { return }
+        let now = Date()
+        for record in gone { dismissed[record.signature] = now }
+        let cutoff = now.addingTimeInterval(-Self.dismissalMemory)
+        dismissed = dismissed.filter { $0.value > cutoff }
+        DownloadLog.saveDismissed(dismissed)
+    }
+
+    func progress(for item: DownloadItem) -> Double? {
+        item.progress ?? reportedProgress[item.url.path]
+    }
+
+    // MARK: - Starting
+
+    private func start() {
+        isStarting = true
+        if status == .off { status = .starting }
+        let places = placesOverride?() ?? Self.standardPlaces(extraFolders: settings.downloadFolders)
 
         DispatchQueue.global(qos: .utility).async {
-            let access = FolderAccess.probe(desired)
-            let path = FolderAccess.canonicalPath(of: desired)
+            // The first touch of a protected folder is what makes macOS ask,
+            // and that call waits for the answer — hence off the main thread.
+            let denied = places.protected.filter { FolderAccess.probe($0) == .denied }
+            let scannerPlaces = DownloadScanner.Places(
+                roots: places.roots.map { FolderAccess.canonicalPath(of: $0) },
+                folders: places.folders.map {
+                    DownloadScanner.FolderRule(
+                        path: FolderAccess.canonicalPath(of: $0.url),
+                        app: $0.app,
+                        within: $0.within,
+                        kinds: $0.kinds,
+                        takesEverything: $0.takesEverything
+                    )
+                },
+                excluded: places.excluded.map { FolderAccess.canonicalPath(of: $0) }
+            )
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self.finishConnecting(to: desired, access: access, path: path) }
+                MainActor.assumeIsolated { self.finishStarting(scannerPlaces, denied: denied) }
             }
         }
     }
 
-    private func finishConnecting(to desired: URL, access: FolderAccess.Result, path: String) {
-        isProbing = false
-        guard folder == desired, settings.showsDownloads else { return }
-        folderPath = path
+    private func finishStarting(_ places: DownloadScanner.Places, denied: [URL]) {
+        isStarting = false
+        guard settings.showsDownloads else { return }
 
-        switch access {
-        case .readable:
-            guard attach() else {
-                status = .folderMissing(desired)
+        if scanner == nil || scannerPlaces != places {
+            scanner?.stop()
+            partials.removeAll()
+            let scanner = DownloadScanner(places: places)
+            scanner.deliver = { [weak self] report in
+                MainActor.assumeIsolated { self?.apply(report) }
+            }
+            scanner.setKnownPaths(Set(records.map(\.path)))
+            guard scanner.start() else {
+                NSLog("Cache: could not start watching for downloads")
                 startRecheckTimer()
                 return
             }
-            stopRecheckTimer()
-            if status != .watching(desired) {
-                NSLog("Cache: watching \(desired.path) for downloads")
-            }
-            status = .watching(desired)
-            subscribeToProgress()
-            // What is already there is the backlog, not news.
-            rescan(announcing: false)
-        case .denied:
-            status = .needsAccess(desired)
-            startRecheckTimer()
-        case .missing:
-            status = .folderMissing(desired)
-            startRecheckTimer()
+            self.scanner = scanner
+            scannerPlaces = places
+            NSLog("Cache: watching \(places.roots.count) place(s) for downloads")
         }
+
+        assignMissingSources(places)
+        rebuildSources()
+        status = denied.isEmpty ? .watching : .needsAccess(denied)
+        if denied.isEmpty { stopRecheckTimer() } else { startRecheckTimer() }
+        isReady = true
+        publish()
+        refresh(force: true)
     }
 
     private func startRecheckTimer() {
@@ -201,255 +284,379 @@ final class DownloadsWatcher {
         recheckTimer = nil
     }
 
-    // MARK: - FSEvents
+    /// A disk came or went: watch the new set of places, and show or hide
+    /// what was downloaded onto it.
+    private func observeVolumes() {
+        guard volumeObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            volumeObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.settings.showsDownloads, !self.isStarting else { return }
+                    self.start()
+                }
+            })
+        }
+    }
 
-    private func attach() -> Bool {
-        var context = FSEventStreamContext(
-            version: 0,
-            info: Unmanaged.passUnretained(self).toOpaque(),
-            retain: nil,
-            release: nil,
-            copyDescription: nil
-        )
+    // MARK: - What the scanner found
 
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
-            guard let info else { return }
-            let watcher = Unmanaged<DownloadsWatcher>.fromOpaque(info).takeUnretainedValue()
-            let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as NSArray
-            var events: [(path: String, flags: FSEventStreamEventFlags)] = []
-            events.reserveCapacity(count)
-            for index in 0..<count {
-                if let path = list[index] as? String { events.append((path, flags[index])) }
+    private func apply(_ report: DownloadScanner.Report) {
+        guard scanner != nil else { return }
+        var changed = false
+
+        for (path, item) in report.partials {
+            if let item {
+                if partials[path] == nil { listenForProgress(in: (path as NSString).deletingLastPathComponent) }
+                partials[path] = item
+            } else {
+                partials[path] = nil
+                forgetProgress(for: path)
             }
-            // The stream is scheduled on the main queue, so this is the main thread.
-            MainActor.assumeIsolated { watcher.handle(events) }
+            changed = true
+        }
+        if !report.partials.isEmpty { stopListeningWhereIdle() }
+
+        for found in report.found where consider(found) {
+            changed = true
+        }
+        if !report.gone.isEmpty { follow(report.gone) }
+        if changed { publish() }
+    }
+
+    /// A new download — or a copy, move or the unpacked contents of one
+    /// already on the shelf, which carry the same marks. Returns whether
+    /// anything changed.
+    private func consider(_ found: DownloadScanner.Found) -> Bool {
+        let path = found.url.path
+        let signature = found.marks.signature(name: found.url.lastPathComponent, size: found.size)
+
+        if let index = records.firstIndex(where: { $0.path == path }) {
+            // The same file again: its contents changed, or its marks arrived
+            // after it did.
+            var record = records[index]
+            record.byteSize = found.size
+            record.modifiedAt = found.modifiedAt
+            if found.marks.isDownload {
+                record.site = record.site ?? found.marks.site
+                if record.savedBy == nil, let app = found.marks.displayApp {
+                    // Its app named itself after all, so it counts under it.
+                    record.savedBy = app
+                    record.source = "app:" + app
+                }
+                record.signature = signature
+            }
+            guard record != records[index] else { return false }
+            records[index] = record
+            recordsChanged()
+            return true
         }
 
-        let flags = FSEventStreamCreateFlags(
-            kFSEventStreamCreateFlagFileEvents
-                | kFSEventStreamCreateFlagUseCFTypes
-                | kFSEventStreamCreateFlagNoDefer
-                | kFSEventStreamCreateFlagWatchRoot
+        if let index = records.firstIndex(where: { $0.signature == signature }) {
+            // Another size: the files unpacked from a downloaded archive.
+            guard records[index].byteSize == found.size else { return false }
+            // Still there: a copy — perhaps one dragged out of the notch.
+            guard Self.presence(of: records[index].path) == .absent else { return false }
+            // Gone from there: moved. The shelf follows it.
+            records[index].path = path
+            records[index].bookmark = Self.bookmark(for: found.url) ?? records[index].bookmark
+            recordsChanged()
+            return true
+        }
+
+        // Taken off the shelf already: opening it, which rewrites its
+        // attributes, is not a new download.
+        guard dismissed[signature] == nil else { return false }
+
+        let savedBy = found.marks.displayApp ?? found.app
+        let source = savedBy.map { "app:" + $0 } ?? found.folder.map { "folder:" + $0 } ?? "other"
+        // Switched off in Settings: not shown, and not kept.
+        guard !settings.hiddenDownloadSources.contains(source) else { return false }
+
+        let record = DownloadRecord(
+            id: UUID(),
+            path: path,
+            bookmark: Self.bookmark(for: found.url),
+            kind: found.kind.rawValue,
+            byteSize: found.size,
+            modifiedAt: found.modifiedAt,
+            downloadedAt: Date(),
+            site: found.marks.site,
+            savedBy: savedBy,
+            signature: signature,
+            source: source
         )
-
-        guard let stream = FSEventStreamCreate(
-            kCFAllocatorDefault,
-            callback,
-            &context,
-            [folderPath] as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-            0.2,
-            flags
-        ) else { return false }
-
-        FSEventStreamSetDispatchQueue(stream, DispatchQueue.main)
-        guard FSEventStreamStart(stream) else {
-            FSEventStreamInvalidate(stream)
-            FSEventStreamRelease(stream)
-            return false
-        }
-        self.stream = stream
+        records.insert(record, at: 0)
+        recordsChanged()
+        publish()
+        onArrival?(record.item)
         return true
     }
 
-    private func detach() {
-        if let stream {
-            FSEventStreamStop(stream)
-            FSEventStreamInvalidate(stream)
-            FSEventStreamRelease(stream)
-        }
-        stream = nil
-        pending.values.forEach { $0.cancel() }
-        pending.removeAll()
-        settling.values.forEach { $0.cancel() }
-        settling.removeAll()
-        unsubscribeFromProgress()
-    }
-
-    private func handle(_ events: [(path: String, flags: FSEventStreamEventFlags)]) {
-        var touched: Set<String> = []
-
-        for event in events {
-            let flags = Int(event.flags)
-
-            // The folder itself was moved or deleted — look for it again.
-            if flags & kFSEventStreamEventFlagRootChanged != 0 {
-                connect(to: Self.resolvedFolder(settings: settings))
-                return
-            }
-            // Events were coalesced or dropped; list the folder again.
-            if flags & (kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped) != 0 {
-                rescan(announcing: true)
-                return
-            }
-            // A change deep inside a folder, or inside Safari's download
-            // bundle, is a change to that item on the shelf.
-            if let item = topLevelPath(containing: event.path) { touched.insert(item) }
-        }
-
-        for path in touched { schedule(path) }
-    }
-
-    private func topLevelPath(containing path: String) -> String? {
-        let prefix = folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
-        guard path.hasPrefix(prefix),
-              let name = path.dropFirst(prefix.count).split(separator: "/", maxSplits: 1).first
-        else { return nil }
-        return prefix + name
-    }
-
-    /// Looks at a changed item shortly — once per burst of changes, so a
-    /// file written in thousands of small pieces is read a few times a
-    /// second rather than thousands of times.
-    private func schedule(_ path: String) {
-        guard pending[path] == nil else { return }
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.inspect(path) }
-        }
-        pending[path] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
-    }
-
-    private func inspect(_ path: String) {
-        pending[path] = nil
-        guard stream != nil else { return }
-
+    /// Files that left their place: moved or renamed — follow them — or
+    /// deleted — forget them.
+    private func follow(_ paths: [String]) {
+        let gone = Set(paths)
+        let affected = records.filter { gone.contains($0.path) }
+        guard !affected.isEmpty else { return }
         DispatchQueue.global(qos: .utility).async {
-            let item = DownloadItem.read(at: URL(fileURLWithPath: path))
+            let results = affected.map { record -> (UUID, Location, Int?, Date?) in (record.id, Self.locate(record), nil, nil) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self.apply(item, at: path) }
+                MainActor.assumeIsolated { self.applyRefresh(results) }
             }
         }
     }
 
-    private func apply(_ item: DownloadItem?, at path: String) {
-        guard stream != nil else { return }
-        let previous = entries[path]
-        entries[path] = item
-        if item != previous { publish() }
-        if let item { consider(item, at: path) }
-    }
-
-    // MARK: - Arrivals
-
-    private func consider(_ item: DownloadItem, at path: String) {
-        if item.isInProgress {
-            seenInProgress.insert(item.id)
-            // Cancelled downloads never finish; forget them now and then.
-            if seenInProgress.count > 500 { seenInProgress.formIntersection(entries.values.map(\.id)) }
-            return
-        }
-        guard !announced.contains(item.id) else { return }
-
-        // New to the folder: just finished in the browser, or added lately.
-        // An old file renamed in the Finder is neither.
-        let finishedDownloading = seenInProgress.contains(item.id)
-        guard finishedDownloading || Date().timeIntervalSince(item.addedAt) < Self.arrivalWindow else { return }
-
-        // Something writing straight into the folder — curl, a chat app —
-        // may not be done. Wait until the file has been still for a moment.
-        let still = Date().timeIntervalSince(item.modifiedAt)
-        if still < Self.settleTime {
-            settle(path, after: Self.settleTime - still + 0.1)
-            return
-        }
-
-        announced.insert(item.id)
-        seenInProgress.remove(item.id)
-        if announced.count > 2_000 { announced = Set(entries.values.map(\.id)) }
-        onArrival?(item)
-    }
-
-    private func settle(_ path: String, after delay: TimeInterval) {
-        settling[path]?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                self?.settling[path] = nil
-                self?.inspect(path)
-            }
-        }
-        settling[path] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-    }
-
-    // MARK: - Listing
-
-    /// Lists the whole folder off the main thread. Only the latest listing
-    /// counts, if two overlap.
-    private func rescan(announcing: Bool) {
-        guard stream != nil else { return }
-        scanGeneration += 1
-        let generation = scanGeneration
-        let base = URL(fileURLWithPath: folderPath, isDirectory: true)
-        lastFullScan = Date()
-
-        DispatchQueue.global(qos: .utility).async {
-            let found = Self.listing(of: base)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard generation == self.scanGeneration, self.stream != nil else { return }
-                    let known = Set(self.entries.keys)
-                    self.entries = found
-                    self.isReady = true
-                    self.publish()
-
-                    if announcing {
-                        for (path, item) in found where !known.contains(path) { self.consider(item, at: path) }
-                    } else {
-                        self.announced = Set(found.values.map(\.id))
-                        self.seenInProgress = Set(found.values.filter(\.isInProgress).map(\.id))
-                    }
+    private func applyRefresh(_ results: [(UUID, Location, Int?, Date?)]) {
+        var changed = false
+        for (id, location, size, modified) in results {
+            guard let index = records.firstIndex(where: { $0.id == id }) else { continue }
+            switch location {
+            case .gone:
+                records.remove(at: index)
+                unreachable.remove(id)
+                changed = true
+            case .unreachable:
+                if unreachable.insert(id).inserted { changed = true }
+            case .here(let url):
+                if unreachable.remove(id) != nil { changed = true }
+                if records[index].path != url.path {
+                    records[index].path = url.path
+                    records[index].bookmark = Self.bookmark(for: url) ?? records[index].bookmark
+                    changed = true
+                }
+                if let size, records[index].byteSize != size {
+                    records[index].byteSize = size
+                    changed = true
+                }
+                if let modified, records[index].modifiedAt != modified {
+                    records[index].modifiedAt = modified
+                    changed = true
                 }
             }
         }
+        guard changed else { return }
+        recordsChanged()
+        publish()
     }
 
-    private nonisolated static func listing(of folder: URL) -> [String: DownloadItem] {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [:] }
-        var found: [String: DownloadItem] = [:]
-        for name in names {
-            let url = folder.appendingPathComponent(name)
-            if let item = DownloadItem.read(at: url) { found[url.path] = item }
-        }
-        return found
+    private func recordsChanged() {
+        if records.count > Self.recordLimit { records.removeLast(records.count - Self.recordLimit) }
+        DownloadLog.save(records)
+        scanner?.setKnownPaths(Set(records.map(\.path)))
+        rebuildSources()
     }
 
-    /// Folds the entries into the shelf: one card per download — a browser's
-    /// placeholder and its partial file share one — newest first.
     private func publish() {
-        var byID: [String: DownloadItem] = [:]
-        for item in entries.values {
-            // While a partial file exists, it speaks for the download.
-            if let existing = byID[item.id], existing.isInProgress { continue }
-            byID[item.id] = item
+        let hidden = Set(settings.hiddenDownloadSources)
+        let arriving = partials.values
+            .filter { !hidden.contains("app:" + ($0.savedBy ?? "")) }
+            .sorted { $0.addedAt > $1.addedAt }
+        let saved = records
+            .filter { !unreachable.contains($0.id) && !hidden.contains($0.sourceKey) }
+            .map(\.item)
+        let next = arriving + saved
+        if next != items { items = next }
+    }
+
+    // MARK: - Sources
+
+    /// An app downloads come from — or a folder watched for apps that name
+    /// themselves nowhere — and where its downloads have landed.
+    struct Source: Identifiable, Equatable {
+        /// "app:Chrome", "folder:<path>" or "other" — what Settings switches.
+        let id: String
+        let name: String
+        /// The app, for its icon.
+        let app: String?
+        /// The folder watched for it: Downloads, ChatGPT's, or one added in
+        /// Settings.
+        let folder: String?
+        /// The folders its downloads are in, by name, most recent first.
+        let places: [String]
+        let count: Int
+        /// A folder added in Settings, which can be removed again.
+        let isAddedFolder: Bool
+
+        /// A folder standing in for apps that name themselves nowhere.
+        var isFolder: Bool { id.hasPrefix("folder:") }
+    }
+
+    /// Apps listed before anything has arrived from them, when installed —
+    /// spelled the way their downloads name them.
+    private static let usualApps: [(name: String, bundleID: String?)] = [
+        ("Chrome", "com.google.Chrome"),
+        ("Safari", "com.apple.Safari"),
+        ("Brave", "com.brave.Browser"),
+        ("Comet", "ai.perplexity.comet"),
+        ("AirDrop", nil),
+        ("Slack", "com.tinyspeck.slackmacgap"),
+        ("WhatsApp", "net.whatsapp.WhatsApp"),
+    ]
+
+    private static let installedUsualApps: [String] = usualApps
+        .filter { app in app.bundleID.map { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil } ?? true }
+        .map(\.name)
+
+    /// Downloads remembered before there was a list of sources: each counts
+    /// under its app, or else the watched folder it is in.
+    private func assignMissingSources(_ places: DownloadScanner.Places) {
+        var changed = false
+        for index in records.indices where records[index].source == nil {
+            let path = records[index].path
+            if let app = records[index].savedBy {
+                records[index].source = "app:" + app
+            } else if let rule = places.folders.filter({ path.hasPrefix($0.path + "/") }).max(by: { $0.path.count < $1.path.count }) {
+                records[index].source = rule.app.map { "app:" + $0 } ?? "folder:" + rule.path
+            } else {
+                records[index].source = "other"
+            }
+            changed = true
+        }
+        if changed { DownloadLog.save(records) }
+    }
+
+    /// One row per source: apps alphabetically, then the watched folders,
+    /// then the catch-all. ChatGPT, the Downloads folder and the usual apps
+    /// are listed before anything has come from them, so they can be
+    /// switched off ahead of time; one switched off stays listed, so it can
+    /// be switched back on.
+    private func rebuildSources() {
+        let rules = scannerPlaces?.folders ?? []
+        let downloadsFolder = rules.first(where: \.takesEverything)?.path
+            ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path
+        let chatGPTFolder = rules.first { $0.app == "ChatGPT" }?.path ?? Self.chatGPTFolder.path
+        let addedFolders = settings.downloadFolders
+        // Deep inside a watched folder — ChatGPT keeps one per chat — the
+        // watched folder names the place better than the folder it is in.
+        let watchedFolders = rules.filter { !$0.takesEverything }.map(\.path)
+
+        struct Row {
+            var name: String
+            var app: String?
+            var folder: String?
+            var places: [String] = []
+            var count = 0
+        }
+        var order: [String] = []
+        var rows: [String: Row] = [:]
+        func add(_ key: String) {
+            guard rows[key] == nil else { return }
+            if key.hasPrefix("app:") {
+                let app = String(key.dropFirst(4))
+                rows[key] = Row(name: app, app: app, folder: app == "ChatGPT" ? chatGPTFolder : nil)
+            } else if key.hasPrefix("folder:") {
+                let folder = String(key.dropFirst(7))
+                let name = folder == downloadsFolder ? "Other apps in Downloads" : (folder as NSString).lastPathComponent
+                rows[key] = Row(name: name, folder: folder)
+            } else {
+                rows[key] = Row(name: "Other downloads")
+            }
+            order.append(key)
         }
 
-        let sorted = byID.values.sorted {
-            $0.addedAt != $1.addedAt ? $0.addedAt > $1.addedAt : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        add("app:ChatGPT")
+        Self.installedUsualApps.forEach { add("app:" + $0) }
+        if let downloadsFolder { add("folder:" + downloadsFolder) }
+        addedFolders.forEach { add("folder:" + $0) }
+        settings.hiddenDownloadSources.forEach(add)
+
+        for record in records {
+            let key = record.sourceKey
+            add(key)
+            let parent = (record.path as NSString).deletingLastPathComponent
+            let place = ((watchedFolders.first { parent == $0 || parent.hasPrefix($0 + "/") } ?? parent) as NSString).lastPathComponent
+            rows[key]?.count += 1
+            if rows[key]?.places.contains(place) == false { rows[key]?.places.append(place) }
         }
-        let shelf = Array(sorted.prefix(Self.shelfLimit))
-        if shelf != items { items = shelf }
-        let more = sorted.count - shelf.count
-        if more != overflow { overflow = more }
+
+        func rank(_ key: String) -> Int {
+            if key.hasPrefix("app:") { return 0 }
+            if key == "other" { return 3 }
+            return key == "folder:" + (downloadsFolder ?? "") ? 2 : 1
+        }
+        let next = order
+            .sorted { a, b in
+                rank(a) != rank(b) ? rank(a) < rank(b) : rows[a]!.name.localizedStandardCompare(rows[b]!.name) == .orderedAscending
+            }
+            .map { key in
+                let row = rows[key]!
+                return Source(
+                    id: key, name: row.name, app: row.app, folder: row.folder, places: row.places, count: row.count,
+                    isAddedFolder: key.hasPrefix("folder:") && addedFolders.contains(String(key.dropFirst(7)))
+                )
+            }
+        if next != sources { sources = next }
+    }
+
+    // MARK: - Finding a file again
+
+    enum Location: Sendable {
+        case here(URL)
+        /// Deleted, or in the Trash.
+        case gone
+        /// On a disk that is unplugged, or in a folder macOS has closed.
+        case unreachable
+    }
+
+    private enum Presence { case present, absent, unknown }
+
+    nonisolated private static func locate(_ record: DownloadRecord) -> Location {
+        switch presence(of: record.path) {
+        case .present: return .here(URL(fileURLWithPath: record.path))
+        case .unknown: return .unreachable
+        case .absent: break
+        }
+        // Not where it was: ask the bookmark, which follows a move or rename.
+        if let bookmark = record.bookmark {
+            var isStale = false
+            if let url = try? URL(
+                resolvingBookmarkData: bookmark,
+                options: [.withoutUI, .withoutMounting],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            ) {
+                let path = url.path
+                if path.contains("/.Trash/") || path.contains("/.Trashes/") { return .gone }
+                if presence(of: path) == .present { return .here(url) }
+            }
+        }
+        // An unplugged disk is not a deleted file.
+        return isOnMissingDisk(record.path) ? .unreachable : .gone
+    }
+
+    nonisolated private static func presence(of path: String) -> Presence {
+        var info = stat()
+        if lstat(path, &info) == 0 { return .present }
+        return errno == ENOENT || errno == ENOTDIR ? .absent : .unknown
+    }
+
+    nonisolated private static func isOnMissingDisk(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", maxSplits: 2)
+        guard parts.count >= 2, parts[0] == "Volumes" else { return false }
+        return !FileManager.default.fileExists(atPath: "/Volumes/\(parts[1])")
+    }
+
+    /// The record an alias keeps: enough to find the file after a move.
+    private static func bookmark(for url: URL) -> Data? {
+        try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
     // MARK: - Progress reports
 
-    /// Browsers publish an `NSProgress` for each download in the folder;
-    /// subscribing is how the Finder and the Dock draw their progress bars.
-    private func subscribeToProgress() {
-        unsubscribeFromProgress()
-        guard !folderPath.isEmpty else { return }
-        // The folder's real path: reports name files by it, and a folder
-        // reached through a symlink would hear nothing.
-        let folder = URL(fileURLWithPath: folderPath, isDirectory: true)
+    /// Browsers publish an `NSProgress` for each download, but only a
+    /// listener on the download's own folder hears it. So the listening
+    /// starts where a download is seen arriving, and stops when nothing is
+    /// arriving there any more. One that joins late still hears it.
+    private func listenForProgress(in folder: String) {
+        guard progressSubscribers[folder] == nil else { return }
+        let url = URL(fileURLWithPath: folder, isDirectory: true)
 
-        progressSubscriber = Progress.addSubscriber(forFileURL: folder) { [weak self] progress in
+        progressSubscribers[folder] = Progress.addSubscriber(forFileURL: url) { [weak self] progress in
             // Which file it is about travels in `userInfo`; the `fileURL`
             // property comes across empty in the subscriber's copy.
-            let url = progress.userInfo[.fileURLKey] as? URL ?? progress.fileURL
-            let path = url.map { FolderAccess.canonicalPath(of: $0) }
-            let key = ObjectIdentifier(progress)
+            let fileURL = progress.userInfo[.fileURLKey] as? URL ?? progress.fileURL
+            guard let path = fileURL.map({ FolderAccess.canonicalPath(of: $0) }) else { return nil }
             let observation = progress.observe(\.fractionCompleted, options: [.initial, .new]) { progress, _ in
                 let fraction = progress.fractionCompleted
                 DispatchQueue.main.async {
@@ -457,46 +664,91 @@ final class DownloadsWatcher {
                 }
             }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.progressObservations[key] = observation }
+                MainActor.assumeIsolated {
+                    self?.progressObservations[path]?.invalidate()
+                    self?.progressObservations[path] = observation
+                }
             }
             return {
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self?.progressObservations[key]?.invalidate()
-                        self?.progressObservations[key] = nil
-                        self?.report(nil, for: path)
-                    }
+                    MainActor.assumeIsolated { self?.forgetProgress(for: path) }
                 }
             }
         }
     }
 
-    private func unsubscribeFromProgress() {
-        if let progressSubscriber { Progress.removeSubscriber(progressSubscriber) }
-        progressSubscriber = nil
+    private func stopListeningWhereIdle() {
+        let busy = Set(partials.keys.map { ($0 as NSString).deletingLastPathComponent })
+        for (folder, token) in progressSubscribers where !busy.contains(folder) {
+            Progress.removeSubscriber(token)
+            progressSubscribers[folder] = nil
+        }
+    }
+
+    private func forgetProgress(for path: String) {
+        progressObservations.removeValue(forKey: path)?.invalidate()
+        if reportedProgress[path] != nil { reportedProgress[path] = nil }
+    }
+
+    private func unsubscribeFromAllProgress() {
+        progressSubscribers.values.forEach(Progress.removeSubscriber)
+        progressSubscribers.removeAll()
         progressObservations.values.forEach { $0.invalidate() }
         progressObservations.removeAll()
         if !reportedProgress.isEmpty { reportedProgress.removeAll() }
     }
 
-    private func report(_ fraction: Double?, for path: String?) {
-        guard let path else { return }
-        guard let fraction, fraction.isFinite else {
-            reportedProgress[path] = nil
-            return
-        }
+    private func report(_ fraction: Double, for path: String) {
+        guard fraction.isFinite, partials[path] != nil else { return }
         // Reports arrive with every chunk; redraw for visible steps only.
         if let old = reportedProgress[path], abs(old - fraction) < 0.005 { return }
         reportedProgress[path] = min(max(fraction, 0), 1)
     }
 
-    // MARK: - Locations
+    // MARK: - Places
 
-    /// The user's choice in Settings, or the Downloads folder.
-    static func resolvedFolder(settings: AppSettings) -> URL {
-        if let custom = settings.downloadsFolderPath, !custom.isEmpty {
-            return URL(fileURLWithPath: custom, isDirectory: true).standardizedFileURL
+    /// ChatGPT's desktop app saves what it makes into Documents/Codex, one
+    /// folder per chat, finished work in "outputs", and marks none of it.
+    nonisolated static var chatGPTFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Codex", isDirectory: true)
+    }
+
+    /// The home folder, the Mac's Shared folder, and every other local,
+    /// writable disk — everywhere on this Mac a download can be saved.
+    nonisolated static func standardPlaces(extraFolders: [String] = []) -> Places {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+        var roots = [home]
+        let shared = URL(fileURLWithPath: "/Users/Shared", isDirectory: true)
+        if fm.fileExists(atPath: shared.path) { roots.append(shared) }
+        let keys: [URLResourceKey] = [.volumeIsLocalKey, .volumeIsRootFileSystemKey, .volumeIsReadOnlyKey]
+        for volume in fm.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? [] {
+            guard volume.path.hasPrefix("/Volumes/"),
+                  let values = try? volume.resourceValues(forKeys: Set(keys)),
+                  values.volumeIsLocal == true,
+                  values.volumeIsRootFileSystem != true,
+                  values.volumeIsReadOnly != true
+            else { continue }
+            roots.append(volume)
         }
-        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].standardizedFileURL
+
+        func folder(_ directory: FileManager.SearchPathDirectory) -> URL? {
+            fm.urls(for: directory, in: .userDomainMask).first
+        }
+        let downloads = folder(.downloadsDirectory) ?? home.appendingPathComponent("Downloads")
+        var folders = [
+            // Everything new in Downloads and its subfolders: downloaders like
+            // Red Clipper, Telegram and yt-dlp save there and mark nothing.
+            Folder(url: downloads, takesEverything: true),
+            // ChatGPT's finished pictures, video and documents — not its notes.
+            Folder(url: chatGPTFolder, app: "ChatGPT", within: "outputs", kinds: [.image, .video, .audio, .document]),
+        ]
+        folders += extraFolders.map { Folder(url: URL(fileURLWithPath: $0, isDirectory: true)) }
+        return Places(
+            roots: roots,
+            folders: folders,
+            protected: [downloads, folder(.desktopDirectory), folder(.documentDirectory)].compactMap { $0 },
+            excluded: [home.appendingPathComponent("Library"), home.appendingPathComponent(".Trash")]
+        )
     }
 }
