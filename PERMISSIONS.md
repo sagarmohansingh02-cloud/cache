@@ -10,6 +10,7 @@ ask for, when, and why — and how to stop macOS asking twice.
 | Permission | When | Why |
 |---|---|---|
 | **The folder your screenshots are saved in** *(usually inside Desktop)* | The first time Cache looks at it — at first launch, while **Save screenshots** is on | To notice new screenshots and file them |
+| **Desktop, Documents and Downloads**, and external drives | At launch, while **Show downloads in the notch** is on | To notice what you download, wherever you save it |
 | **Login item** | Registered once, on first launch from /Applications | So capture keeps running after a restart. macOS shows a notice; remove it in System Settings → General → Login Items, or switch off **Open at login** |
 
 **Cache never asks for Accessibility, Input Monitoring, Screen Recording or Full
@@ -41,6 +42,25 @@ killall SystemUIServer
 
 Cache follows `com.apple.screencapture location` within a few seconds, so it will
 watch the new folder and no permission is required.
+
+---
+
+## Why Cache asks about Documents, Downloads and external drives
+
+Downloads land wherever you save them, and the usual places — Desktop,
+Documents, Downloads — are protected. Cache asks for them together when it
+starts, so the questions come at once rather than in the middle of a download.
+External drives get the same question the first time Cache looks at one.
+
+Decline one and downloads saved there simply don't show: the Downloads tab says
+which folders are closed, and **Allow Access** opens System Settings → Privacy &
+Security → Files & Folders. Switch **Show downloads in the notch** off and Cache
+stops looking at them.
+
+Cache reads only what it needs to recognise a download — the marks macOS writes
+on downloaded files, and the Content Credentials inside AI-made images. It never
+copies, moves or changes your files, except when you choose **Move File to
+Trash** yourself.
 
 ---
 

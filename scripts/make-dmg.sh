@@ -50,7 +50,7 @@ ln -s /Applications "$STAGE/Applications"
 # A short read-me on the image itself, because the Gatekeeper warning on an
 # unsigned build is the single thing most likely to make someone give up.
 cat > "$STAGE/READ ME FIRST.txt" <<'TXT'
-Cache — clipboard and screenshot history for macOS
+Cache — clipboard, screenshot and downloads history for macOS
 
 INSTALL
   Drag Cache.app onto the Applications folder shown here.
@@ -73,8 +73,9 @@ FIRST LAUNCH
   Or, in Terminal:
       xattr -dr com.apple.quarantine /Applications/Cache.app
 
-  macOS then asks whether Cache may open the folder your screenshots are
-  saved in. Allow it, and new screenshots appear in the notch.
+  macOS then asks whether Cache may open your Desktop, Documents and
+  Downloads folders, where screenshots and downloads land. Allow them, and
+  new screenshots and downloads appear in the notch.
 
 THERE IS NO DOCK ICON
   Cache lives in the notch.

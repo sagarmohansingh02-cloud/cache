@@ -45,12 +45,15 @@ or content types, or **Pause capture**, if you handle secrets that way.
 |---|---|
 | Clipboard history | `~/Library/Application Support/com.sagarmohansingh.cache/` |
 | Images and screenshots | `.../Clips/` in that same folder — a copy, so the original stays where you saved it |
+| Downloads list | `Downloads.json` in that same folder — where each download is, never a copy of it |
 | Settings | macOS user defaults |
 
 That is the complete list. Nothing is uploaded, backed up to a service, or shared
 between machines. There is no account to create and no telemetry.
 
 To remove everything: **Settings → Clear History**, or delete the folder above.
+**Settings → Downloads → Clear All** empties the downloads list; the files
+themselves stay where they were saved.
 
 ---
 
@@ -62,6 +65,10 @@ Little Snitch or check with `nettop`, and you will see nothing.
 
 Text recognition on screenshots runs entirely on-device using Apple's Vision
 framework. Images are never uploaded anywhere.
+
+Downloads are recognised from what is already on your disk: the marks macOS
+writes on downloaded files, and the Content Credentials inside images made by
+AI tools. Nothing is looked up online.
 
 ---
 
@@ -79,6 +86,9 @@ See [PERMISSIONS.md](PERMISSIONS.md) for the full detail. In short:
 
 - **The screenshot folder** — asked once, so new screenshots can be filed.
   Decline it, or switch *Save screenshots* off, and everything else still works.
+- **Desktop, Documents and Downloads** — asked once, so downloads saved there
+  show up. Decline any of them, or switch *Show downloads in the notch* off, and
+  everything else still works.
 - **Login item** — Cache starts with your Mac so capture doesn't stop after a
   restart. Switch off *Open at login* in Settings to remove it.
 

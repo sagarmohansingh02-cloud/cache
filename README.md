@@ -1,10 +1,13 @@
 # Cache
 
-A clipboard and screenshot history for macOS that lives in the notch.
+A clipboard, screenshot and downloads history for macOS that lives in the notch.
 
 Copy something and it is kept. Take a screenshot and it is kept too. Move your
 pointer to the notch and it all comes back — text, links, colours, code, files,
 images and screenshots, with the text inside your screenshots searchable.
+
+Everything you download waits there too, on a tab of its own: from any app,
+saved into any folder, ready to drag where it goes.
 
 Everything stays on your Mac. No account, no sync, no network requests, and
 passwords are never saved.
@@ -28,6 +31,16 @@ screenshots you took while it wasn't running.
 so a screenshot of a receipt is findable by anything printed on it. The preview
 shows that text beside the picture, ready to copy.
 
+**Keeps every download at hand.** The Downloads tab shows what you download
+from any app — browsers, ChatGPT, WhatsApp, Slack, AirDrop — wherever it was
+saved, newest first. Drag a card into a Finder folder, an editing app or a
+message and a copy lands there; the original stays where it was. Cache only
+remembers where each file is, never a copy of it.
+
+**Lets you choose what shows.** Settings lists every app your downloads come
+from, each with its own switch, and **Clear All** empties the shelf when it gets
+crowded. Your files are never touched.
+
 **Scrolls the way you do.** Swipe sideways on a trackpad, swipe up and down, or
 turn a mouse wheel — the strip moves through your whole history either way.
 
@@ -43,7 +56,8 @@ that should survive Clear History.
 
 **Deletes with a way back.** Hover a card and click the trash, or press `⌘⌫`.
 The card goes at once, and Undo brings it back for a few seconds after — so
-nothing asks "Are you sure?".
+nothing asks "Are you sure?". On the Downloads tab it works the same way: the
+card leaves the shelf and the file stays where it is.
 
 **Starts with your Mac.** Installed in /Applications, Cache adds itself as a login
 item on first launch, so capture never silently stops after a restart. Switch
@@ -57,7 +71,7 @@ Requires **macOS 14 (Sonoma) or later**. Built and tested on macOS 26.
 
 ### Download
 
-Grab the latest **`Cache-2.1.0.dmg`** from
+Grab the latest **`Cache-2.2.0.dmg`** from
 [Releases](https://github.com/sagarmohansingh02-cloud/cache/releases), open it,
 and drag Cache onto Applications.
 
@@ -75,8 +89,9 @@ blocks the first launch. You approve it once:
 Or skip the dialogs from Terminal:
 `xattr -dr com.apple.quarantine /Applications/Cache.app`
 
-macOS then asks whether Cache may open the folder your screenshots are saved in.
-Allow it, and screenshots start arriving.
+macOS then asks whether Cache may open your Desktop, Documents and Downloads
+folders, where screenshots and downloads land. Allow them, and both start
+arriving.
 
 ### Build the installer yourself
 
@@ -142,6 +157,31 @@ killall SystemUIServer
 
 ---
 
+## Downloads
+
+A file counts as a download by what macOS writes on it, not by the folder it
+lands in. Browsers, AirDrop, Mail, Messages, WhatsApp and Slack mark every file
+they save with where it came from, so Cache finds those files in any folder and
+on any drive — a project folder, the Desktop, an external disk.
+
+ChatGPT's **Download a copy** leaves no such mark, but its images carry Content
+Credentials naming the tool that made them, and Cache reads those. Apps that
+mark nothing at all, like most video downloaders, are caught by folder instead:
+anything new in Downloads counts, and **Settings → Show Downloads From → Add
+Folder…** watches any other folder the same way.
+
+Cache keeps only where each file is. Move or rename one in the Finder and its
+card follows; delete the file and the card goes. Dragging a card out always
+copies, so the original never leaves the folder it was saved to.
+
+**Settings → Show Downloads From** lists every app with a switch. Switch one off
+and its downloads leave the notch at once, and new ones from it aren't kept;
+switch it back on and the earlier ones return. The trash button on a card, `⌘⌫`
+and **Clear All** only take cards off the shelf. To get rid of the file itself,
+right-click the card → **Move File to Trash**.
+
+---
+
 ## Privacy
 
 Passwords are never saved — items marked concealed by password managers are
@@ -164,11 +204,17 @@ Full detail in [PRIVACY.md](PRIVACY.md) and [PERMISSIONS.md](PERMISSIONS.md).
 | `⌘⌫` | Delete the selected card |
 | `⌘Z` | Undo a delete, for a few seconds after |
 | `⌘F` | Search |
+| `Tab` | Switch between Clipboard and Downloads |
 | `Esc` | Close the preview, then clear the search, then close |
 
 Click a card to copy it; the panel gets out of the way so `⌘V` lands where you
 were working. Hover a card to preview, star or delete it. Drag a card out to drop
 it into any app. Right-click for everything else.
+
+On the Downloads tab, click a card to open the file, or drag it out to copy it
+anywhere. `⏎` opens the selected download, `⌘C` copies the file so `⌘V` pastes
+it into a Finder window or a message, and `⌘-click` picks several to drag out
+together.
 
 ---
 
