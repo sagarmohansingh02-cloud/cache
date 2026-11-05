@@ -16,6 +16,10 @@ struct DownloadCardView: View {
     let shortcutNumber: Int?
 
     @State private var isHovered = false
+    /// The corner button under the pointer, and the one held down, as
+    /// `FileDragSource` reports them.
+    @State private var hoveredButton: String?
+    @State private var pressedButton: String?
     @State private var picture: CGImage?
     @State private var hasNoPicture = false
     @State private var loadedKey: String?
@@ -48,6 +52,8 @@ struct DownloadCardView: View {
         let isPicked = model.downloadSelection.contains(item.id)
         let isOutlined = isPicked || model.downloadCursor == item.id
         let isCopied = model.copiedDownloadID == item.id
+        let scale: CGFloat = isHovered && !isCopied ? 1.02 : 1
+        let buttons = cornerButtons(isPicked: isPicked)
 
         face
             .frame(width: size.width, height: size.height)
@@ -61,16 +67,35 @@ struct DownloadCardView: View {
             .overlay {
                 if isCopied { CopiedStamp(shape: shape).transition(.opacity) }
             }
-            // Over the face, under the corner buttons: it takes the clicks
-            // and drags, and leaves the buttons theirs.
-            .overlay { FileDragSource(canDrag: !item.isInProgress, handlers: handlers) }
-            .overlay(alignment: .topTrailing) { cornerActions }
-            .overlay(alignment: .topLeading) { leadingCorner(isPicked: isPicked) }
-            .scaleEffect(isHovered && !isCopied ? 1.02 : 1)
+            .overlay(alignment: .topLeading) { leadingBadge(isPicked: isPicked) }
+            .overlay(alignment: .topLeading) { glyphs(for: buttons) }
+            .scaleEffect(scale)
             .animation(Theme.hover, value: isHovered)
+            // On top of everything, and not scaled with the card: every press,
+            // drag and hover on it lands on this one view, the buttons' too.
+            .overlay {
+                FileDragSource(
+                    canDrag: !item.isInProgress,
+                    isHovered: isHovered,
+                    hoveredButton: hoveredButton,
+                    buttons: buttons.map { button in
+                        FileDragSource.CardButton(
+                            id: button.id,
+                            frame: Self.scaled(button.frame, by: scale, in: size),
+                            help: button.help,
+                            action: button.action
+                        )
+                    },
+                    handlers: handlers
+                )
+            }
             .task(id: pictureKey) { await loadPicture() }
             // The pointer can leave while the panel is hidden, unseen.
-            .onChange(of: model.openCount) { _, _ in isHovered = false }
+            .onChange(of: model.openCount) { _, _ in
+                isHovered = false
+                hoveredButton = nil
+                pressedButton = nil
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
             .accessibilityHint(item.isInProgress ? "Still downloading" : "Opens the file")
@@ -78,7 +103,7 @@ struct DownloadCardView: View {
             .accessibilityAction { actions.open(item) }
             .accessibilityAction(named: "Show in Finder") { actions.reveal([item]) }
             .accessibilityAction(named: "Copy") { actions.copy([item]) }
-            .accessibilityAction(named: "Remove from Downloads") { actions.remove([item]) }
+            .accessibilityAction(named: "Delete from Notch") { actions.remove([item]) }
             .accessibilityAction(named: "Move File to Trash") { actions.trash([item]) }
     }
 
@@ -283,32 +308,90 @@ struct DownloadCardView: View {
         }
     }
 
-    /// Quick Look and Show in Finder, top right.
-    private var cornerActions: some View {
-        HStack(spacing: 6) {
-            if isHovered && !item.isInProgress {
-                CornerButton(symbol: "eye", help: "Quick Look") { actions.preview(item) }
-            }
-            if isHovered {
-                CornerButton(symbol: "folder", help: "Show in Finder") { actions.reveal(actions.picked(with: item)) }
-            }
-        }
-        .padding(8)
-        .transition(.opacity)
+    // MARK: - Corner buttons
+
+    /// A round button in a corner of the card: drawn here, pressed through
+    /// `FileDragSource`, which needs to know where it is.
+    private struct CardButton: Identifiable {
+        let id: String
+        let symbol: String
+        let help: String
+        /// Turns red under the pointer, so it announces itself before the click.
+        var isDestructive = false
+        /// In the card's points, from its top left, before the hover scale.
+        let frame: CGRect
+        let action: () -> Void
     }
 
-    /// Top left: the ⌘1–9 badge while ⌘ is held, a tick on a picked card,
-    /// otherwise Remove under the pointer — off the shelf, file untouched.
+    private static let buttonSide: CGFloat = 24
+    private static let buttonInset: CGFloat = 8
+    private static let buttonGap: CGFloat = 6
+
+    /// Under the pointer: Delete top left, as on a clipboard card — off the
+    /// shelf, with Undo, the file itself untouched — unless the corner is
+    /// showing a badge; Show in Finder top right, with Quick Look beside it
+    /// once the file has finished arriving.
+    private func cornerButtons(isPicked: Bool) -> [CardButton] {
+        guard isHovered else { return [] }
+        let side = Self.buttonSide, inset = Self.buttonInset
+        func trailing(_ slot: Int) -> CGRect {
+            CGRect(x: size.width - inset - side - CGFloat(slot) * (side + Self.buttonGap), y: inset, width: side, height: side)
+        }
+
+        var buttons: [CardButton] = []
+        if !model.showsShortcutHints, !isPicked, !item.isInProgress {
+            buttons.append(CardButton(
+                id: "delete", symbol: "trash", help: "Delete from the notch — the file stays where it is",
+                isDestructive: true, frame: CGRect(x: inset, y: inset, width: side, height: side)
+            ) { actions.remove([item]) })
+        }
+        buttons.append(CardButton(id: "reveal", symbol: "folder", help: "Show in Finder", frame: trailing(0)) {
+            actions.reveal(actions.picked(with: item))
+        })
+        if !item.isInProgress {
+            buttons.append(CardButton(id: "preview", symbol: "eye", help: "Quick Look", frame: trailing(1)) {
+                actions.preview(item)
+            })
+        }
+        return buttons
+    }
+
+    /// The buttons' pictures, each placed where `cornerButtons` says it is.
+    private func glyphs(for buttons: [CardButton]) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(buttons) { button in
+                CornerGlyph(
+                    symbol: button.symbol,
+                    warns: button.isDestructive && hoveredButton == button.id,
+                    isPressed: pressedButton == button.id
+                )
+                    .position(x: button.frame.midX, y: button.frame.midY)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
+
+    /// Where a button is drawn once the card has grown under the pointer.
+    private static func scaled(_ frame: CGRect, by scale: CGFloat, in card: CGSize) -> CGRect {
+        let center = CGPoint(x: card.width / 2, y: card.height / 2)
+        return CGRect(
+            x: center.x + (frame.minX - center.x) * scale,
+            y: center.y + (frame.minY - center.y) * scale,
+            width: frame.width * scale,
+            height: frame.height * scale
+        )
+    }
+
+    /// Top left, in place of Remove: the ⌘1–9 badge while ⌘ is held, a tick
+    /// on a picked card.
     @ViewBuilder
-    private func leadingCorner(isPicked: Bool) -> some View {
+    private func leadingBadge(isPicked: Bool) -> some View {
         if model.showsShortcutHints, let shortcutNumber {
-            ShortcutBadge(number: shortcutNumber).padding(8).transition(.opacity)
+            ShortcutBadge(number: shortcutNumber).padding(Self.buttonInset).transition(.opacity)
         } else if isPicked {
-            PickedBadge().padding(8).transition(.scale(scale: 0.6).combined(with: .opacity))
-        } else if isHovered && !item.isInProgress {
-            CornerButton(symbol: "xmark", help: "Remove from Downloads — the file stays where it is") { actions.remove([item]) }
-                .padding(8)
-                .transition(.opacity)
+            PickedBadge().padding(Self.buttonInset).transition(.scale(scale: 0.6).combined(with: .opacity))
         }
     }
 
@@ -318,7 +401,15 @@ struct DownloadCardView: View {
             image: { dragImage },
             click: { actions.open(item) },
             togglePick: { actions.togglePick(item) },
-            hover: { hovering in isHovered = hovering },
+            hover: { hovering in
+                isHovered = hovering
+                if !hovering {
+                    hoveredButton = nil
+                    pressedButton = nil
+                }
+            },
+            hoverButton: { id in hoveredButton = id },
+            press: { id in pressedButton = id },
             menu: { actions.menu(for: item) },
             ended: { operation in actions.dragEnded(operation) }
         )
@@ -386,6 +477,28 @@ private struct FolderLine: View {
                 .truncationMode(.middle)
         }
         .foregroundStyle(tint)
+    }
+}
+
+/// `CornerButton`'s look without its button: on a download card the pointer
+/// belongs to `FileDragSource`, which says when one is hovered or held.
+private struct CornerGlyph: View {
+    let symbol: String
+    /// A delete button under the pointer: red, as on a clipboard card.
+    let warns: Bool
+    let isPressed: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 10.5, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 24, height: 24)
+            .background(Circle().fill(warns ? Theme.destructive : .black.opacity(0.6)))
+            .overlay(Circle().strokeBorder(.white.opacity(warns ? 0 : 0.14)))
+            .animation(Theme.hover, value: warns)
+            .scaleEffect(isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isPressed)
+            .accessibilityHidden(true)
     }
 }
 

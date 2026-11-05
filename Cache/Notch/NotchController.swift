@@ -376,7 +376,7 @@ final class NotchController {
         model.downloadSelection.subtract(ids)
         if let cursor = model.downloadCursor, ids.contains(cursor) { model.downloadCursor = nil }
         removalBatches.append((batch, trashing))
-        model.removalLabel = trashing ? "Moved to Trash" : "Removed"
+        model.removalLabel = trashing ? "Moved to Trash" : "Deleted"
         withAnimation(Theme.select) { model.pendingRemovals.append(contentsOf: ids) }
 
         removalTimer?.cancel()
@@ -393,7 +393,7 @@ final class NotchController {
         let ids = Set(last.items.map(\.id))
         withAnimation(Theme.select) { model.pendingRemovals.removeAll { ids.contains($0) } }
         if let previous = removalBatches.last {
-            model.removalLabel = previous.trashing ? "Moved to Trash" : "Removed"
+            model.removalLabel = previous.trashing ? "Moved to Trash" : "Deleted"
         }
         if model.pendingRemovals.isEmpty {
             removalTimer?.cancel()

@@ -71,7 +71,7 @@ final class NotchModel {
     /// Trash. Hidden, but nothing has happened yet until their Undo runs out.
     var pendingRemovals: [String] = []
     /// What the Undo pill says happened.
-    var removalLabel = "Removed"
+    var removalLabel = "Deleted"
     /// The download that was just copied, showing its confirmation.
     var copiedDownloadID: String?
 

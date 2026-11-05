@@ -139,7 +139,7 @@ final class DownloadActions {
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(several ? "Copy \(picked.count) Files" : "Copy") { [weak self] in self?.copy(picked) })
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem(several ? "Remove \(picked.count) from Downloads" : "Remove from Downloads") { [weak self] in
+        menu.addItem(ActionMenuItem(several ? "Delete \(picked.count) from Notch" : "Delete from Notch") { [weak self] in
             self?.remove(picked)
         })
         menu.addItem(ActionMenuItem(several ? "Move \(picked.count) Files to Trash" : "Move File to Trash") { [weak self] in
