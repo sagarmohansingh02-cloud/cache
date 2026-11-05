@@ -14,6 +14,9 @@ passwords are never saved.
 
 <p align="center"><img src="docs/cache-demo.gif" width="560" alt="Cache: take a screenshot of a receipt, press Control-Command-V, type 4471, and the receipt comes back with its text recognised"></p>
 
+**Launch films:** [Cache 2.2 — Downloads](media/launch/cache-2.2-downloads.mp4) (34 s) ·
+[Not just a clipboard](media/launch/cache-not-just-a-clipboard.mp4) (36 s)
+
 ---
 
 ## What it does
