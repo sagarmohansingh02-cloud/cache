@@ -2,24 +2,19 @@ using System.Text.RegularExpressions;
 
 namespace Cache.Core;
 
-/// <summary>
-/// What a clip actually is. The string values match the macOS app's
-/// <c>Clip.kind</c> exactly, so a history exported from one platform can be read
-/// by the other without a translation table.
-/// </summary>
+/// <summary>What a clip is. The storage values match the macOS app's.</summary>
 public enum ClipKind
 {
+    Text,
+    Link,
+    Code,
+    Color,
     File,
     Image,
-    Color,
-    Code,
-    Link,
-    Text,
 }
 
-public static partial class ClipKindExtensions
+public static class ClipKindExtensions
 {
-    /// <summary>Lowercase name stored in the database. Must stay in sync with macOS.</summary>
     public static string ToStorageValue(this ClipKind kind) => kind switch
     {
         ClipKind.File => "file",
@@ -40,8 +35,8 @@ public static partial class ClipKindExtensions
         _ => ClipKind.Text,
     };
 
-    /// <summary>Label used in the filter bar.</summary>
-    public static string DisplayName(this ClipKind kind) => kind switch
+    /// <summary>Chip label.</summary>
+    public static string PluralName(this ClipKind kind) => kind switch
     {
         ClipKind.File => "Files",
         ClipKind.Image => "Images",
@@ -50,68 +45,74 @@ public static partial class ClipKindExtensions
         ClipKind.Link => "Links",
         _ => "Text",
     };
+
+    public static string SingularName(this ClipKind kind) => kind switch
+    {
+        ClipKind.File => "File",
+        ClipKind.Image => "Image",
+        ClipKind.Color => "Color",
+        ClipKind.Code => "Code",
+        ClipKind.Link => "Link",
+        _ => "Text",
+    };
 }
 
 /// <summary>
-/// The string half of type detection, ported rule-for-rule from the macOS
-/// <c>ClipKind.swift</c>. Kept free of any Windows types so it can be unit
-/// tested without a clipboard, a window, or a display.
+/// The string half of type detection, rule for rule the macOS app's. Files and
+/// images are decided by which clipboard formats are present, not here.
 /// </summary>
 public static partial class ClipKindDetector
 {
     /// <summary>
-    /// Detection order is deliberate and matches macOS: colour, then link, then
-    /// code, then text. A hex colour is also valid text and a URL is also valid
-    /// text, so the most specific test has to run first.
-    ///
-    /// File and image detection do not live here — they are decided by which
-    /// clipboard formats are present, not by the string. See ClipboardReader.
+    /// Most specific first: a colour is also valid text, and so is a link.
     /// </summary>
     public static ClipKind Detect(string text)
     {
-        var trimmed = text.Trim();
-
-        if (IsColor(trimmed)) return ClipKind.Color;
-        if (IsLink(trimmed)) return ClipKind.Link;
-        if (IsCode(text)) return ClipKind.Code;
-        return ClipKind.Text;
+        // Colours and links are short. Skipping the patterns on a huge paste
+        // keeps a copy of a whole log file instant.
+        if (text.Length <= 8_192)
+        {
+            var trimmed = text.Trim();
+            if (IsColor(trimmed)) return ClipKind.Color;
+            if (IsLink(trimmed)) return ClipKind.Link;
+        }
+        return IsCode(text) ? ClipKind.Code : ClipKind.Text;
     }
 
-    /// <summary><c>#RGB</c>, <c>#RRGGBB</c> (hash optional), or <c>rgb(...)</c> / <c>rgba(...)</c>.</summary>
-    private static bool IsColor(string value) =>
-        HexColor().IsMatch(value) || RgbColor().IsMatch(value);
-
     /// <summary>
-    /// Parses as a URL <em>and</em> is web-schemed. The scheme check is what stops
-    /// every ordinary word being treated as a link.
+    /// <c>#RGB</c>, <c>#RGBA</c>, <c>#RRGGBB</c>, <c>#RRGGBBAA</c>, a bare
+    /// <c>RRGGBB</c> that mixes letters and digits, or CSS <c>rgb()</c> /
+    /// <c>hsl()</c>.
+    ///
+    /// A bare six-digit number is deliberately not a colour: that is what a
+    /// one-time passcode looks like.
     /// </summary>
+    private static bool IsColor(string value) =>
+        HashedHex().IsMatch(value) || BareHex().IsMatch(value) || Functional().IsMatch(value);
+
+    /// <summary>Parses as an address and is a web one. The scheme check stops ordinary words being treated as links.</summary>
     private static bool IsLink(string value)
     {
-        if (value.Length == 0) return false;
-        if (value.Any(char.IsWhiteSpace)) return false;
-
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
-
-        return uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
-            || uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
+        if (value.Length == 0 || value.Any(char.IsWhiteSpace)) return false;
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && uri.Host.Length > 0;
     }
 
-    /// <summary>
-    /// Heuristic, deliberately conservative: a code marker on its own is not
-    /// enough (a sentence can contain a semicolon), so the clip must also span
-    /// multiple lines.
-    /// </summary>
+    /// <summary>Conservative: a semicolon alone is a sentence, so code also has to span lines.</summary>
     private static bool IsCode(string value)
     {
         if (!value.Contains('\n')) return false;
-
-        string[] markers = ["{", "}", ";", "=>", "def ", "func ", "import "];
+        string[] markers = ["{", "}", ";", "=>", "def ", "func ", "import ", "const ", "return ", "</"];
         return markers.Any(value.Contains);
     }
 
-    [GeneratedRegex(@"^#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$")]
-    private static partial Regex HexColor();
+    [GeneratedRegex("^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")]
+    private static partial Regex HashedHex();
 
-    [GeneratedRegex(@"^rgba?\([^)]*\)$", RegexOptions.IgnoreCase)]
-    private static partial Regex RgbColor();
+    [GeneratedRegex("^(?=[0-9A-Fa-f]*[A-Fa-f])(?=[0-9A-Fa-f]*[0-9])[0-9A-Fa-f]{6}$")]
+    private static partial Regex BareHex();
+
+    [GeneratedRegex(@"^(rgba?|hsla?)\([^)]*\)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Functional();
 }

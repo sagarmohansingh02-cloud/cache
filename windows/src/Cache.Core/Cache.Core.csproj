@@ -4,13 +4,18 @@
     <OutputType>Library</OutputType>
     <RootNamespace>Cache.Core</RootNamespace>
     <AssemblyName>Cache.Core</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Plain ADO.NET over SQLite. Deliberately not EF Core: the schema is six
-         columns wide and hand-written SQL keeps the dependency surface small,
-         which matches the macOS app's "no heavy frameworks" rule. -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
+    <!-- Plain ADO.NET over SQLite. The schema is one table, and hand-written
+         SQL keeps the dependency list short. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cache" />
+    <InternalsVisibleTo Include="Cache.Tests" />
   </ItemGroup>
 
 </Project>

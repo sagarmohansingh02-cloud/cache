@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Cache.Tests</RootNamespace>
+    <AssemblyName>Cache.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- xUnit asks for its cancellation token everywhere; these tests are short. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="..\..\src\Cache.Core\Cache.Core.csproj" />
+    <Content Include="Fixtures\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

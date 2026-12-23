@@ -2,131 +2,34 @@ using System.Runtime.InteropServices;
 
 namespace Cache.Core.Interop;
 
-/// <summary>
-/// The Win32 surface the capture engine needs.
-///
-/// Background, since this is the part with no macOS equivalent: Windows has no
-/// object-oriented notion of "listen for clipboard changes". You hand the OS a
-/// <em>window handle</em> and it posts messages to that window. So even a
-/// headless background service has to create a window to hear anything — hence
-/// the message-only window in <see cref="ClipboardMonitor"/>.
-/// </summary>
+/// <summary>The Win32 surface Cache needs: the clipboard, a hidden window to be told about it, and the shell's icons.</summary>
 internal static class Win32
 {
-    // MARK: - Window messages
+    // MARK: - Messages
 
     internal const uint WM_DESTROY = 0x0002;
-    internal const uint WM_QUIT = 0x0012;
     internal const uint WM_CLIPBOARDUPDATE = 0x031D;
-
-    /// <summary>
-    /// Parent handle that makes a window "message-only": it never renders, never
-    /// appears in the taskbar, is not enumerated, and costs essentially nothing —
-    /// but it still receives posted messages. This is the correct way to run a
-    /// clipboard listener in the background.
-    /// </summary>
-    internal static readonly IntPtr HWND_MESSAGE = new(-3);
-
-    // MARK: - Window class and lifetime
-
-    internal delegate IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    internal struct WNDCLASSEX
-    {
-        public uint cbSize;
-        public uint style;
-        public IntPtr lpfnWndProc;
-        public int cbClsExtra;
-        public int cbWndExtra;
-        public IntPtr hInstance;
-        public IntPtr hIcon;
-        public IntPtr hCursor;
-        public IntPtr hbrBackground;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? lpszMenuName;
-        [MarshalAs(UnmanagedType.LPWStr)] public string lpszClassName;
-        public IntPtr hIconSm;
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct POINT
     {
-        public int x;
-        public int y;
+        public int X;
+        public int Y;
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct MSG
-    {
-        public IntPtr hwnd;
-        public uint message;
-        public IntPtr wParam;
-        public IntPtr lParam;
-        public uint time;
-        public POINT pt;
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    internal static extern ushort RegisterClassEx(ref WNDCLASSEX lpwcx);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    internal static extern IntPtr CreateWindowEx(
-        uint dwExStyle,
-        [MarshalAs(UnmanagedType.LPWStr)] string lpClassName,
-        [MarshalAs(UnmanagedType.LPWStr)] string? lpWindowName,
-        uint dwStyle,
-        int x, int y, int nWidth, int nHeight,
-        IntPtr hWndParent,
-        IntPtr hMenu,
-        IntPtr hInstance,
-        IntPtr lpParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    internal static extern IntPtr DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool DestroyWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    internal static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool TranslateMessage(ref MSG lpMsg);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    internal static extern IntPtr DispatchMessage(ref MSG lpMsg);
-
-    [DllImport("user32.dll")]
-    internal static extern void PostQuitMessage(int nExitCode);
-
-    /// <summary>
-    /// Posts to a thread's queue rather than a window's. This is how the monitor
-    /// is shut down: a thread blocked in <c>GetMessage</c> cannot be interrupted,
-    /// so WM_QUIT has to be delivered to wake it and end the loop cleanly.
-    /// </summary>
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("kernel32.dll")]
-    internal static extern uint GetCurrentThreadId();
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    internal static extern IntPtr GetModuleHandle(string? lpModuleName);
 
     // MARK: - Clipboard
 
+    internal const uint CF_TEXT = 1;
+    internal const uint CF_BITMAP = 2;
+    internal const uint CF_DIB = 8;
+    internal const uint CF_UNICODETEXT = 13;
+    internal const uint CF_HDROP = 15;
+    internal const uint CF_DIBV5 = 17;
+
     /// <summary>
-    /// Puts <paramref name="hwnd"/> on the system's clipboard-listener list. From
-    /// then on the window receives <see cref="WM_CLIPBOARDUPDATE"/> whenever the
-    /// clipboard changes.
-    ///
-    /// This is the single biggest architectural difference from macOS: it is a
-    /// real push notification. There is no polling, no timer, and no idle cost —
-    /// the macOS app's whole 0.3s-tick design exists only because
-    /// <c>NSPasteboard</c> has no equivalent of this function.
+    /// Puts a window on the system's clipboard-listener list. It then receives
+    /// WM_CLIPBOARDUPDATE on every change — a real notification, so there is no
+    /// polling and no idle cost.
     /// </summary>
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -137,17 +40,13 @@ internal static class Win32
     internal static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    internal static extern uint RegisterClipboardFormat([MarshalAs(UnmanagedType.LPWStr)] string lpszFormat);
+    internal static extern uint RegisterClipboardFormat(string lpszFormat);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool IsClipboardFormatAvailable(uint format);
 
-    [DllImport("user32.dll")]
-    internal static extern uint GetClipboardSequenceNumber();
-
-    // Opening the clipboard can fail: only one process may hold it at a time,
-    // and on a busy machine another app is often mid-write. Callers retry.
+    /// <summary>Fails while another app has the clipboard open. Callers retry.</summary>
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool OpenClipboard(IntPtr hWndNewOwner);
@@ -156,12 +55,28 @@ internal static class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CloseClipboard();
 
-    /// <summary>
-    /// Returns a handle owned by the <em>clipboard</em>, not by us. It must not
-    /// be freed, and it stops being valid the moment the clipboard is closed.
-    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EmptyClipboard();
+
+    /// <summary>The handle belongs to the clipboard: never free it, never use it after closing.</summary>
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern IntPtr GetClipboardData(uint uFormat);
+
+    /// <summary>On success the system owns the memory; on failure it is still ours to free.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetClipboardOwner();
+
+    internal const uint GMEM_MOVEABLE = 0x0002;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern IntPtr GlobalFree(IntPtr hMem);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern IntPtr GlobalLock(IntPtr hMem);
@@ -173,11 +88,119 @@ internal static class Win32
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern UIntPtr GlobalSize(IntPtr hMem);
 
-    // MARK: - Foreground process
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    internal static extern uint DragQueryFile(IntPtr hDrop, uint iFile, [Out] char[]? lpszFile, uint cch);
+
+    // MARK: - Who copied
 
     [DllImport("user32.dll")]
     internal static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>Works for elevated and packaged apps too, where Process.MainModule throws.</summary>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool QueryFullProcessImageName(IntPtr process, uint flags, [Out] char[] path, ref uint size);
+
+    // MARK: - Files
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FILE_ID_INFO
+    {
+        public ulong VolumeSerialNumber;
+        public ulong FileIdLow;
+        public ulong FileIdHigh;
+    }
+
+    internal const int FileIdInfo = 18;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetFileInformationByHandleEx(
+        Microsoft.Win32.SafeHandles.SafeFileHandle file, int infoClass, out FILE_ID_INFO info, uint size);
+
+    internal static readonly Guid FOLDERID_Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
+    internal static readonly Guid FOLDERID_Screenshots = new("B7BEDE81-DF94-4682-A7D8-57A52620B86F");
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int SHGetKnownFolderPath(in Guid id, uint flags, IntPtr token, out IntPtr path);
+
+    // MARK: - Shell pictures
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SIZE
+    {
+        public int Width;
+        public int Height;
+    }
+
+    [ComImport]
+    [Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IShellItemImageFactory
+    {
+        [PreserveSig]
+        int GetImage(SIZE size, uint flags, out IntPtr bitmap);
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    internal static extern int SHCreateItemFromParsingName(
+        string path, IntPtr bindContext, in Guid interfaceId,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory? item);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BITMAP
+    {
+        public int Type;
+        public int Width;
+        public int Height;
+        public int WidthBytes;
+        public ushort Planes;
+        public ushort BitsPixel;
+        public IntPtr Bits;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BITMAPINFOHEADER
+    {
+        public uint Size;
+        public int Width;
+        public int Height;
+        public ushort Planes;
+        public ushort BitCount;
+        public uint Compression;
+        public uint SizeImage;
+        public int XPelsPerMeter;
+        public int YPelsPerMeter;
+        public uint ClrUsed;
+        public uint ClrImportant;
+    }
+
+    [DllImport("gdi32.dll")]
+    internal static extern int GetObject(IntPtr handle, int size, out BITMAP bitmap);
+
+    [DllImport("gdi32.dll")]
+    internal static extern int GetDIBits(
+        IntPtr hdc, IntPtr bitmap, uint start, uint lines, [Out] byte[] bits, ref BITMAPINFOHEADER info, uint usage);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DeleteObject(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetDC(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    internal static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
 }
