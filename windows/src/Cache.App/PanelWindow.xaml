@@ -1,0 +1,134 @@
+<Window
+    x:Class="Cache.App.PanelWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Cache.App"
+    Title="Cache">
+
+    <Grid x:Name="Root" RequestedTheme="Dark" Background="{StaticResource Clear}"
+          PreviewKeyDown="OnPreviewKeyDown" PreviewKeyUp="OnPreviewKeyUp"
+          AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+
+        <Grid x:Name="Panel" Height="292" VerticalAlignment="Top">
+            <!-- The curves where the panel meets the top of the screen. -->
+            <Path x:Name="LeftShoulder" Data="M0,0 Q14,0 14,14 L14,0 Z" Fill="{StaticResource Ink}" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <Path x:Name="RightShoulder" Data="M14,0 Q0,0 0,14 L0,0 Z" Fill="{StaticResource Ink}" HorizontalAlignment="Right" VerticalAlignment="Top" />
+
+            <Grid x:Name="Body" Margin="14,0" Background="{StaticResource Ink}">
+                <Grid x:Name="Contents">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="58" />
+                        <RowDefinition Height="38" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Shelf switch and search on the left, actions on the right -->
+                    <Grid Margin="20,12,20,0" ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="Tabs" Background="{StaticResource Raised}" CornerRadius="17" Height="34" Padding="3">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button x:Name="ClipboardTab" Style="{StaticResource PanelButton}" Height="28" MinWidth="30" CornerRadius="14" Click="OnClipboardTab" />
+                                <Grid>
+                                    <Button x:Name="DownloadsTab" Style="{StaticResource PanelButton}" Height="28" MinWidth="30" CornerRadius="14" Click="OnDownloadsTab" />
+                                    <Border x:Name="UnseenBadge" Background="{StaticResource Label}" CornerRadius="8" Height="16" MinWidth="16" Padding="4,0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-5,0" Visibility="Collapsed" IsHitTestVisible="False">
+                                        <TextBlock x:Name="UnseenCount" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="SearchGlyph" Grid.Column="1" Style="{StaticResource Glyph}" FontSize="16" Foreground="{StaticResource SecondaryLabel}" />
+                        <TextBox x:Name="Search" Grid.Column="2" Style="{StaticResource BareTextBox}" FontSize="16" VerticalAlignment="Stretch"
+                                 PlaceholderText="Search" AutomationProperties.Name="Search" IsSpellCheckEnabled="False" MaxLength="200" TextChanged="OnSearchChanged" />
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+                            <Border x:Name="UndoPill" Background="{StaticResource Raised}" CornerRadius="17" Height="34" Padding="14,0,4,0" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <TextBlock x:Name="UndoLabel" Text="Deleted" FontSize="13" Foreground="{StaticResource SecondaryLabel}" VerticalAlignment="Center" />
+                                    <Button Style="{StaticResource PanelButton}" Background="{StaticResource Label}" Foreground="{StaticResource Ink}" Content="Undo" FontSize="13" FontWeight="SemiBold"
+                                            Height="26" Padding="12,0" CornerRadius="13" Click="OnUndo" ToolTipService.ToolTip="Undo (Ctrl+Z)" />
+                                </StackPanel>
+                            </Border>
+                            <Button x:Name="StarredButton" Style="{StaticResource PanelButton}" Width="34" Height="34" Click="OnStarredOnly" />
+                            <Button x:Name="PauseButton" Style="{StaticResource PanelButton}" Width="34" Height="34" Click="OnPause" />
+                            <Button x:Name="SettingsButton" Style="{StaticResource PanelButton}" Width="34" Height="34" Click="OnSettings"
+                                    AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings (Ctrl+,)" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ScrollViewer x:Name="ChipScroller" Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" PointerWheelChanged="OnWheel">
+                        <StackPanel x:Name="Chips" Orientation="Horizontal" Spacing="8" Padding="20,2" />
+                    </ScrollViewer>
+
+                    <Grid Grid.Row="2">
+                        <ScrollViewer x:Name="Strip" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" PointerWheelChanged="OnWheel" IsTabStop="False">
+                            <ItemsRepeater x:Name="Cards" Margin="20,20,20,0" VerticalAlignment="Top">
+                                <ItemsRepeater.Layout>
+                                    <StackLayout Orientation="Horizontal" Spacing="12" />
+                                </ItemsRepeater.Layout>
+                                <ItemsRepeater.ItemTemplate>
+                                    <DataTemplate>
+                                        <local:Card Item="{Binding}" />
+                                    </DataTemplate>
+                                </ItemsRepeater.ItemTemplate>
+                            </ItemsRepeater>
+                        </ScrollViewer>
+                        <Grid x:Name="Empty" Margin="20,20,20,0" Height="153" VerticalAlignment="Top" HorizontalAlignment="Left" CornerRadius="16"
+                              BorderBrush="{StaticResource HairlineHover}" BorderThickness="1" Padding="22,0" ColumnSpacing="14" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="EmptyGlyph" Style="{StaticResource Glyph}" FontSize="18" Foreground="{StaticResource TertiaryLabel}" />
+                            <TextBlock x:Name="EmptyText" Grid.Column="1" MaxWidth="400" FontSize="13" LineHeight="19" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource SecondaryLabel}" />
+                        </Grid>
+                        <!-- Cards passing the panel's sides dissolve instead of being chopped off. -->
+                        <Border Width="20" HorizontalAlignment="Left" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#FF000000" Offset="0" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border Width="20" HorizontalAlignment="Right" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#00000000" Offset="0" />
+                                    <GradientStop Color="#FF000000" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <ContentControl x:Name="PreviewHost" Margin="0,302,0,0" HorizontalAlignment="Center" VerticalAlignment="Top" IsTabStop="False" Visibility="Collapsed" />
+
+        <!-- The copy confirmation: a glimpse of what was copied, and the word for it -->
+        <Grid x:Name="Peek" Height="36" Width="184" VerticalAlignment="Top" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+            <Path Data="M0,0 Q8,0 8,8 L8,0 Z" Fill="{StaticResource Ink}" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <Path Data="M8,0 Q0,0 0,8 L0,0 Z" Fill="{StaticResource Ink}" HorizontalAlignment="Right" VerticalAlignment="Top" />
+            <Border Margin="8,0" Background="{StaticResource Ink}" CornerRadius="0,0,14,14">
+                <Grid ColumnSpacing="10" Padding="12,0,14,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="24" Height="24" CornerRadius="6" Background="{StaticResource Control}">
+                        <TextBlock x:Name="PeekGlyph" Style="{StaticResource Glyph}" FontSize="12" Foreground="{StaticResource Label}" />
+                        <Image x:Name="PeekPicture" Stretch="UniformToFill" />
+                    </Grid>
+                    <TextBlock x:Name="PeekLabel" Grid.Column="1" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Label}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

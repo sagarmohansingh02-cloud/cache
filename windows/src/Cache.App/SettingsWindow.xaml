@@ -1,0 +1,23 @@
+<Window
+    x:Class="Cache.App.SettingsWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Cache Settings">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid x:Name="Bar" Padding="16,0" ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <Image x:Name="BarIcon" Width="16" Height="16" />
+            <TextBlock Grid.Column="1" Text="Cache Settings" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+        </Grid>
+        <ScrollViewer Grid.Row="1">
+            <StackPanel x:Name="Sections" MaxWidth="680" Padding="24,8,24,32" Spacing="4" />
+        </ScrollViewer>
+    </Grid>
+</Window>
