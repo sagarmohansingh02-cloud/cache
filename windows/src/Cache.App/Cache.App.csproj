@@ -21,7 +21,14 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <!-- Program.cs has its own Main: one copy runs, and the text reader is a separate, short-lived one. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Compiled ahead of time, so it opens quickly, and without the parts of
+         .NET it never uses. Cache's own code is left whole. -->
     <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <DebugType>embedded</DebugType>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

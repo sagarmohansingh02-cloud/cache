@@ -11,7 +11,7 @@ internal static class Glyphs
     public const string Search = "\uE721", Star = "\uE734", StarFilled = "\uE735", Pause = "\uE769", Play = "\uE768", Settings = "\uE713";
     public const string Trash = "\uE74D", Eye = "\uE890", Folder = "\uE8B7", Link = "\uE71B", Copy = "\uE8C8", Check = "\uE73E", Close = "\uE711";
     public const string Download = "\uE896", Clipboard = "\uE77F", Picture = "\uE8B9", Screenshot = "\uE722", Add = "\uE710";
-    public const string Text = "\uE8E9", Code = "\uE943", Color = "\uE790", File = "\uE8A5", Drop = "\uE896", Sparkle = "\uE945", Warning = "\uE7BA", Lock = "\uE72E";
+    public const string Text = "\uE8E9", Code = "\uE943", Color = "\uE790", File = "\uE8A5", Drop = "\uE896", Warning = "\uE7BA", Lock = "\uE72E";
 
     public static string For(ClipKind kind) => kind switch
     {

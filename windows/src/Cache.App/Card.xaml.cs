@@ -31,13 +31,15 @@ public sealed partial class Card : UserControl
         set => SetValue(ItemProperty, value);
     }
 
+    internal const double CardWidth = 152, CardHeight = 114;
+
     private bool _isHovered;
 
     public Card()
     {
         InitializeComponent();
         FontFamily = Paint.TextFont;
-        DeleteButton.Content = Glyphs.Block(Glyphs.Trash, 12);
+        DeleteButton.Content = Glyphs.Block(Glyphs.Trash, 11);
         DeleteButton.Background = Paint.Shade;
         LookButton.Background = StarButton.Background = Paint.Shade;
         CopiedGlyph.Text = Glyphs.Check;
@@ -61,7 +63,7 @@ public sealed partial class Card : UserControl
         Scrim.Background = Paint.CardScrim;
         Face.Background = Paint.CardSurface;
         Heading.Foreground = When.Foreground = Size.Foreground = AppGlyph.Foreground = Paint.Label;
-        Heading.FontSize = 14;
+        Heading.FontSize = 12.5;
         Heading.MaxLines = 2;
         Detail.MaxLines = 1;
 
@@ -91,13 +93,13 @@ public sealed partial class Card : UserControl
                 Scrim.Background = color.IsLight ? Paint.LightSwatchScrim : Paint.DarkSwatchScrim;
                 var ink = color.IsLight ? Paint.Ink : Paint.Label;
                 Heading.Foreground = When.Foreground = Size.Foreground = AppGlyph.Foreground = ink;
-                ShowLines(clip.PreviewText.Contains('(') ? clip.PreviewText : clip.PreviewText.ToUpperInvariant(), null, 16);
+                ShowLines(clip.PreviewText.Contains('(') ? clip.PreviewText : clip.PreviewText.ToUpperInvariant(), null, 14);
                 break;
             case ClipKind.Link:
                 var link = clip.Link;
                 var host = link?.Host ?? clip.PreviewText;
                 ShowGlyph(Glyphs.Link);
-                ShowLines(host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host, link is null || link.PathAndQuery == "/" ? null : Uri.UnescapeDataString(link.PathAndQuery), 16);
+                ShowLines(host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : host, link is null || link.PathAndQuery == "/" ? null : Uri.UnescapeDataString(link.PathAndQuery), 13.5);
                 Heading.MaxLines = 1;
                 Detail.MaxLines = 2;
                 break;
@@ -145,15 +147,15 @@ public sealed partial class Card : UserControl
         Body.Visibility = Visibility.Visible;
         Body.Text = text;
         Body.FontFamily = isCode ? Paint.CodeFont : Paint.TextFont;
-        Body.FontSize = isCode ? 12 : 14;
-        Body.LineHeight = isCode ? 16 : 19;
-        Body.MaxLines = isCode ? 6 : 5;
+        Body.FontSize = isCode ? 10.5 : 12.5;
+        Body.LineHeight = isCode ? 14 : 17;
+        Body.MaxLines = isCode ? 5 : 4;
         // Code reads from the top; words sit just above the footer.
         Body.VerticalAlignment = isCode ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         Body.TextWrapping = isCode ? TextWrapping.NoWrap : TextWrapping.Wrap;
     }
 
-    private void ShowLines(string heading, string? detail, double size = 14)
+    private void ShowLines(string heading, string? detail, double size = 12.5)
     {
         Lines.Visibility = Visibility.Visible;
         Heading.Text = heading;
@@ -179,7 +181,7 @@ public sealed partial class Card : UserControl
     {
         if (caption is not null)
         {
-            ShowLines(caption, null, 13);
+            ShowLines(caption, null);
             Heading.MaxLines = 1;
         }
         if (path is null) return;
@@ -228,9 +230,9 @@ public sealed partial class Card : UserControl
         var aspect = width / (double)Math.Max(1, height);
         // A panorama or a thin strip, cropped to fill, would be a meaningless
         // close-up. Show the whole of it instead, clear of the footer.
-        var isLetterboxed = aspect is > 204.0 / 153 * 1.75 or < 204.0 / 153 / 2.2;
+        var isLetterboxed = aspect is > CardWidth / CardHeight * 1.75 or < CardWidth / CardHeight / 2.2;
         Picture.Stretch = isLetterboxed ? Stretch.Uniform : Stretch.UniformToFill;
-        Picture.Margin = isLetterboxed ? new Thickness(12, 12, 12, Lines.Visibility == Visibility.Visible ? 56 : 36) : default;
+        Picture.Margin = isLetterboxed ? new Thickness(10, 10, 10, Lines.Visibility == Visibility.Visible ? 44 : 29) : default;
         Picture.Source = picture;
         Picture.Visibility = Visibility.Visible;
         Scrim.Background = isLetterboxed ? Paint.CardScrim : Paint.PictureScrim;
@@ -251,6 +253,7 @@ public sealed partial class Card : UserControl
     /// <summary>The parts that depend on the pointer, the keyboard and the panel rather than on the content.</summary>
     public void RenderState()
     {
+        Footer.ColumnSpacing = AppIcon.Visibility == Visibility.Visible || AppGlyph.Visibility == Visibility.Visible ? 5 : 0;
         var isSelected = Panel.IsSelected(Item);
         Outline.BorderBrush = isSelected ? Paint.Label : _isHovered ? Paint.HairlineHover : Paint.Hairline;
         Outline.BorderThickness = new Thickness(isSelected ? 2 : 1);
@@ -264,15 +267,15 @@ public sealed partial class Card : UserControl
 
         if (Item is Clip clip)
         {
-            LookButton.Content = Glyphs.Block(Glyphs.Eye, 12);
+            LookButton.Content = Glyphs.Block(Glyphs.Eye, 11);
             Describe(LookButton, "Preview");
             StarButton.Visibility = _isHovered || clip.IsPinned ? Visibility.Visible : Visibility.Collapsed;
-            StarButton.Content = Glyphs.Block(clip.IsPinned ? Glyphs.StarFilled : Glyphs.Star, 12);
+            StarButton.Content = Glyphs.Block(clip.IsPinned ? Glyphs.StarFilled : Glyphs.Star, 11);
             Describe(StarButton, clip.IsPinned ? "Unstar" : "Star");
         }
         else
         {
-            LookButton.Content = Glyphs.Block(Glyphs.Folder, 12);
+            LookButton.Content = Glyphs.Block(Glyphs.Folder, 11);
             Describe(LookButton, "Show in folder");
             StarButton.Visibility = Visibility.Collapsed;
         }

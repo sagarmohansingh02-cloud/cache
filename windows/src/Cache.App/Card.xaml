@@ -2,37 +2,37 @@
     x:Class="Cache.App.Card"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Width="204" Height="153" IsTabStop="False"
+    Width="152" Height="114" IsTabStop="False"
     PointerEntered="OnPointerEntered" PointerExited="OnPointerExited" PointerCanceled="OnPointerExited" PointerCaptureLost="OnPointerExited"
     Tapped="OnTapped" RightTapped="OnRightTapped" CanDrag="True" DragStarting="OnDragStarting" DropCompleted="OnDropCompleted">
 
     <Grid>
-        <Grid x:Name="Face" CornerRadius="16">
+        <Grid x:Name="Face" CornerRadius="12">
             <Image x:Name="Picture" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
             <Border x:Name="Scrim" />
 
             <!-- Text and code -->
-            <TextBlock x:Name="Body" Margin="13,13,13,36" Foreground="{StaticResource Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
+            <TextBlock x:Name="Body" Margin="11,10,11,29" Foreground="{StaticResource Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
 
             <!-- Links, files, downloads, colours -->
-            <Image x:Name="BigIcon" Width="44" Height="44" Margin="11,11,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
-            <TextBlock x:Name="SmallGlyph" Style="{StaticResource Glyph}" FontSize="14" Foreground="{StaticResource TertiaryLabel}" Margin="13,14,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
-            <StackPanel x:Name="Lines" Margin="13,0,13,34" VerticalAlignment="Bottom" Spacing="1">
+            <Image x:Name="BigIcon" Width="34" Height="34" Margin="9,9,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <TextBlock x:Name="SmallGlyph" Style="{StaticResource Glyph}" FontSize="12" Foreground="{StaticResource TertiaryLabel}" Margin="11,11,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <StackPanel x:Name="Lines" Margin="11,0,11,27" VerticalAlignment="Bottom" Spacing="1">
                 <TextBlock x:Name="Heading" FontWeight="SemiBold" Foreground="{StaticResource Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
-                <TextBlock x:Name="Detail" FontSize="12" Foreground="{StaticResource SecondaryLabel}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
+                <TextBlock x:Name="Detail" FontSize="11" Foreground="{StaticResource SecondaryLabel}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
             </StackPanel>
 
             <!-- App icon, how long ago, how big -->
-            <Grid x:Name="Footer" Margin="12,0,12,10" Height="18" VerticalAlignment="Bottom" ColumnSpacing="6" Opacity="0.8">
+            <Grid x:Name="Footer" Margin="10,0,10,7" Height="16" VerticalAlignment="Bottom" ColumnSpacing="5" Opacity="0.8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Image x:Name="AppIcon" Width="18" Height="18" />
-                <TextBlock x:Name="AppGlyph" Style="{StaticResource Glyph}" FontSize="13" />
-                <TextBlock x:Name="When" Grid.Column="1" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
-                <TextBlock x:Name="Size" Grid.Column="2" FontSize="12" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                <Image x:Name="AppIcon" Width="15" Height="15" />
+                <TextBlock x:Name="AppGlyph" Style="{StaticResource Glyph}" FontSize="12" />
+                <TextBlock x:Name="When" Grid.Column="1" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsTextScaleFactorEnabled="False" />
+                <TextBlock x:Name="Size" Grid.Column="2" FontSize="11" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
             </Grid>
 
             <Grid x:Name="Copied" Background="#9E000000" Visibility="Collapsed">
@@ -43,21 +43,21 @@
             </Grid>
         </Grid>
 
-        <Border x:Name="Outline" CornerRadius="16" BorderThickness="1" BorderBrush="{StaticResource Hairline}" IsHitTestVisible="False" />
+        <Border x:Name="Outline" CornerRadius="12" BorderThickness="1" BorderBrush="{StaticResource Hairline}" IsHitTestVisible="False" />
 
-        <Button x:Name="DeleteButton" Style="{StaticResource PanelButton}" Width="26" Height="26" CornerRadius="13" Margin="8"
+        <Button x:Name="DeleteButton" Style="{StaticResource PanelButton}" Width="24" Height="24" CornerRadius="12" Margin="6"
                 HorizontalAlignment="Left" VerticalAlignment="Top" IsTabStop="False" Visibility="Collapsed"
                 AutomationProperties.Name="Delete" ToolTipService.ToolTip="Delete" Click="OnDelete"
                 PointerEntered="OnDeleteEntered" PointerExited="OnDeleteExited" />
 
-        <Border x:Name="Badge" Height="22" MinWidth="22" Padding="7,0" CornerRadius="11" Background="#B8000000" BorderBrush="#2EFFFFFF" BorderThickness="1"
-                Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
-            <TextBlock x:Name="BadgeText" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Label}" HorizontalAlignment="Center" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+        <Border x:Name="Badge" Height="19" MinWidth="19" Padding="6,0" CornerRadius="9.5" Background="#B8000000" BorderBrush="#2EFFFFFF" BorderThickness="1"
+                Margin="6" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
+            <TextBlock x:Name="BadgeText" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Label}" HorizontalAlignment="Center" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
         </Border>
 
-        <StackPanel Orientation="Horizontal" Spacing="6" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Top">
-            <Button x:Name="LookButton" Style="{StaticResource PanelButton}" Width="26" Height="26" CornerRadius="13" IsTabStop="False" Visibility="Collapsed" Click="OnLook" />
-            <Button x:Name="StarButton" Style="{StaticResource PanelButton}" Width="26" Height="26" CornerRadius="13" IsTabStop="False" Visibility="Collapsed" Click="OnStar" />
+        <StackPanel Orientation="Horizontal" Spacing="4" Margin="6" HorizontalAlignment="Right" VerticalAlignment="Top">
+            <Button x:Name="LookButton" Style="{StaticResource PanelButton}" Width="24" Height="24" CornerRadius="12" IsTabStop="False" Visibility="Collapsed" Click="OnLook" />
+            <Button x:Name="StarButton" Style="{StaticResource PanelButton}" Width="24" Height="24" CornerRadius="12" IsTabStop="False" Visibility="Collapsed" Click="OnStar" />
         </StackPanel>
     </Grid>
 </UserControl>

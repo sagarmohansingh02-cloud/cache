@@ -36,7 +36,12 @@ public partial class App : Application
         InitializeComponent();
         // Closing Settings closes a window, not the app.
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
-        UnhandledException += (_, e) => Log(e.Exception);
+        UnhandledException += (_, e) =>
+        {
+            // One failed click shouldn't end an app that is keeping your clipboard.
+            Log(e.Exception);
+            e.Handled = true;
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -186,7 +191,9 @@ public partial class App : Application
         _services?.Screenshots.Dispose();
         _services?.Downloads.Dispose();
         _services?.Store.Dispose();
-        Exit();
+        // Everything is saved and closed. Taking the windows apart one by one
+        // would only keep an installer waiting.
+        Environment.Exit(0);
     }
 
     /// <summary>The last error, kept beside the history so it can be sent if someone wants to. It never leaves on its own.</summary>

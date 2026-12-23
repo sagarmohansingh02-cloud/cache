@@ -1,7 +1,9 @@
 # Privacy & Terms
 
 Cache is a clipboard manager. It sees everything you copy, so the burden is on it
-to be explicit about what happens to that. This document is that statement.
+to be explicit about what happens to that. This document is that statement. It is
+written about the Mac app; [Cache for Windows](#cache-for-windows) keeps the same
+promises, and what differs is listed there.
 
 ---
 
@@ -94,6 +96,33 @@ See [PERMISSIONS.md](PERMISSIONS.md) for the full detail. In short:
 
 Cache never asks for Accessibility, Input Monitoring, Screen Recording or Full
 Disk Access.
+
+---
+
+## Cache for Windows
+
+The Windows app makes the same promises: no network requests, no account, no
+telemetry, and no keystroke monitoring.
+
+**Passwords.** Windows password managers mark a private copy with
+`ExcludeClipboardContentFromMonitorProcessing` or `Clipboard Viewer Ignore`, or
+by setting `CanIncludeInClipboardHistory` or `CanUploadToCloudClipboard` to 0.
+Cache checks for all four before it reads the copy, while it holds the clipboard
+open, so nothing can change in between. A mark it can't read counts as private.
+See `windows/src/Cache.Core/ClipboardPrivacy.cs`.
+
+**Where things are.** Everything is in `%LOCALAPPDATA%\Cache`: the history
+(`Cache.db`), the pictures (`Clips`), the downloads list (`Downloads.json`), the
+settings (`Settings.json`) and, if something went wrong, the last error
+(`LastError.txt`). It is never sent anywhere. **Settings → Clear history** empties
+the history, and the uninstaller asks whether to delete the folder.
+
+**What it asks Windows for.** Nothing. Cache installs for you alone, runs without
+administrator rights, and is told about clipboard changes by Windows instead of
+watching keys. *Open Cache when I sign in* adds it to your startup apps, where
+Task Manager can switch it off too.
+
+**Text in screenshots** is read by the recogniser built into Windows, on your PC.
 
 ---
 

@@ -29,3 +29,8 @@ DESIGN.md
 # Vercel CLI link folder
 .vercel
 .env*.local
+
+# Windows build output
+windows/**/bin/
+windows/**/obj/
+windows/dist/

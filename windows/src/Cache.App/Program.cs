@@ -21,8 +21,14 @@ public static class Program
         using var single = new Mutex(initiallyOwned: true, @"Local\" + name, out var isFirst);
         if (!isFirst)
         {
-            if (arguments.Contains(QuitArgument)) HostWindow.Tell(name, HostWindow.QuitMessage);
-            else if (!arguments.Contains(BackgroundArgument)) HostWindow.Tell(name, HostWindow.OpenMessage);
+            if (arguments.Contains(QuitArgument))
+            {
+                // The installer is waiting for the files, so this returns once they are free.
+                TellRunningCopy(name, HostWindow.QuitMessage);
+                try { single.WaitOne(TimeSpan.FromSeconds(8)); }
+                catch (AbandonedMutexException) { /* Gone, which is all that was asked. */ }
+            }
+            else if (!arguments.Contains(BackgroundArgument)) TellRunningCopy(name, HostWindow.OpenMessage);
             return 0;
         }
         if (arguments.Contains(QuitArgument)) return 0;
@@ -35,6 +41,12 @@ public static class Program
         });
         GC.KeepAlive(single);
         return 0;
+    }
+
+    /// <summary>The other copy may have started a moment ago and have no window to be told through yet.</summary>
+    private static void TellRunningCopy(string name, uint message)
+    {
+        for (var attempt = 0; attempt < 100 && !HostWindow.Tell(name, message); attempt++) Thread.Sleep(100);
     }
 
     private static int ReadText(string picture)

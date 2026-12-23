@@ -19,7 +19,7 @@ public static class ImageIngest
     /// <summary>Pixels off the clipboard. PNG is kept byte for byte; a bitmap, large and uncompressed, becomes a PNG.</summary>
     public static async Task<StoredImage?> StoreClipboardAsync(byte[] data, bool isPng)
     {
-        var id = Guid.NewGuid().ToString("N");
+        var id = NewName();
         var destination = Path.Combine(FileStorage.Clips, id + ".png");
         try
         {
@@ -45,7 +45,7 @@ public static class ImageIngest
     /// <summary>A screenshot, or any picture file, copied as it is.</summary>
     public static async Task<StoredImage?> StoreFileAsync(string source)
     {
-        var id = Guid.NewGuid().ToString("N");
+        var id = NewName();
         var destination = Path.Combine(FileStorage.Clips, id + Path.GetExtension(source).ToLowerInvariant());
         try
         {
@@ -110,6 +110,10 @@ public static class ImageIngest
     }
 
     // MARK: - Work
+
+    /// <summary>A name that still makes sense when the picture is dragged into a folder of yours.</summary>
+    private static string NewName() =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Image {DateTime.Now:yyyy-MM-dd HH.mm.ss} {Guid.NewGuid().ToString("N")[..6]}");
 
     /// <summary>
     /// Thumbnail and measurements. An unreadable picture throws, and the

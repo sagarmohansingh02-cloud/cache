@@ -13,16 +13,16 @@ namespace Cache.App;
 /// </summary>
 public sealed partial class PanelWindow
 {
-    private const double PreviewGap = 10;
+    private const double PreviewGap = 8;
 
     private bool HasPreview => PreviewHost.Visibility == Visibility.Visible;
 
     private static (double Width, double Height) PreviewSize(Clip clip) => clip.Kind switch
     {
-        ClipKind.Image => (820, 420),
-        ClipKind.Color => (560, 290),
-        ClipKind.File or ClipKind.Link => (620, 250),
-        _ => (680, 360),
+        ClipKind.Image => (640, 320),
+        ClipKind.Color => (460, 240),
+        ClipKind.File or ClipKind.Link => (520, 190),
+        _ => (560, 280),
     };
 
     internal void ShowPreview(Clip clip)
@@ -40,7 +40,7 @@ public sealed partial class PanelWindow
             Background = Paint.Ink,
             BorderBrush = Paint.Hairline,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(20),
+            CornerRadius = new CornerRadius(16),
             Child = Rows(PreviewHeader(clip), PreviewBody(clip)),
         };
         PreviewHost.Visibility = Visibility.Visible;
@@ -61,7 +61,7 @@ public sealed partial class PanelWindow
     private static Grid Rows(UIElement header, UIElement body)
     {
         var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(50) });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
         grid.RowDefinitions.Add(new RowDefinition());
         var line = new Border { Background = Paint.Hairline };
@@ -75,24 +75,24 @@ public sealed partial class PanelWindow
 
     private Grid PreviewHeader(Clip clip)
     {
-        var header = new Grid { Padding = new Thickness(16, 0, 14, 0), ColumnSpacing = 12 };
+        var header = new Grid { Padding = new Thickness(12, 0, 11, 0), ColumnSpacing = 10 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         header.Children.Add(new Border
         {
-            Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Background = Paint.Raised, VerticalAlignment = VerticalAlignment.Center,
-            Child = Glyphs.Block(clip.IsScreenshot ? Glyphs.Screenshot : Glyphs.For(clip.Kind), 14),
+            Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Background = Paint.Raised, VerticalAlignment = VerticalAlignment.Center,
+            Child = Glyphs.Block(clip.IsScreenshot ? Glyphs.Screenshot : Glyphs.For(clip.Kind), 12),
         });
 
         var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
-        titles.Children.Add(new TextBlock { Text = clip.IsScreenshot ? "Screenshot" : clip.Kind.SingularName(), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Paint.Label });
-        titles.Children.Add(new TextBlock { Text = Facts(clip), FontSize = 12, Foreground = Paint.SecondaryLabel, TextTrimming = TextTrimming.CharacterEllipsis });
+        titles.Children.Add(new TextBlock { Text = clip.IsScreenshot ? "Screenshot" : clip.Kind.SingularName(), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Paint.Label });
+        titles.Children.Add(new TextBlock { Text = Facts(clip), FontSize = 11, Foreground = Paint.SecondaryLabel, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(titles, 1);
         header.Children.Add(titles);
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         var delete = RoundPreviewButton(Glyphs.Trash, "Delete", () => Delete(clip));
         delete.PointerEntered += (_, _) => delete.Background = Paint.Destructive;
         delete.PointerExited += (_, _) => delete.Background = Paint.Raised;
@@ -126,7 +126,7 @@ public sealed partial class PanelWindow
         ClipKind.Image => PictureBody(clip),
         ClipKind.Color => ColorBody(clip),
         ClipKind.File => FilesBody(clip),
-        _ => Scrolling(Selectable(PreviewableText(clip), clip.Kind == ClipKind.Code ? 12.5 : 14, clip.Kind == ClipKind.Code)),
+        _ => Scrolling(Selectable(PreviewableText(clip), clip.Kind == ClipKind.Code ? 11.5 : 13, clip.Kind == ClipKind.Code)),
     };
 
     /// <summary>Laying out a whole novel would freeze the panel. Copying still copies all of it.</summary>
@@ -148,17 +148,17 @@ public sealed partial class PanelWindow
         Foreground = Paint.Label,
     };
 
-    private static ScrollViewer Scrolling(UIElement content) => new() { Content = content, Padding = new Thickness(20, 18, 20, 18) };
+    private static ScrollViewer Scrolling(UIElement content) => new() { Content = content, Padding = new Thickness(16, 14, 16, 14) };
 
     private static Grid PictureBody(Clip clip)
     {
         var body = new Grid();
         body.ColumnDefinitions.Add(new ColumnDefinition());
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
 
         var picture = new Image { Stretch = Stretch.Uniform, MaxWidth = clip.PixelWidth ?? 4_000, MaxHeight = clip.PixelHeight ?? 4_000 };
-        body.Children.Add(new Border { Margin = new Thickness(18), Child = picture });
+        body.Children.Add(new Border { Margin = new Thickness(14), Child = picture });
         // Never drawn larger than it is. The thumbnail at once, then the real one over it.
         if (FileStorage.PathOf(clip.ThumbnailFilename) is { } small && Pictures.TryGet(small, out var known)) picture.Source = known;
         if (FileStorage.PathOf(clip.ImageFilename) is { } path) _ = LoadAsync();
@@ -171,11 +171,11 @@ public sealed partial class PanelWindow
         Grid.SetColumn(line, 1);
         body.Children.Add(line);
 
-        var words = new StackPanel { Spacing = 10 };
-        words.Children.Add(new TextBlock { Text = "Text in image", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Paint.TertiaryLabel });
+        var words = new StackPanel { Spacing = 8 };
+        words.Children.Add(new TextBlock { Text = "Text in image", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Paint.TertiaryLabel });
         words.Children.Add(string.IsNullOrEmpty(clip.OcrText)
-            ? new TextBlock { Text = clip.OcrText is null ? "Reading the text in this image…" : "No text found in this image.", FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Paint.SecondaryLabel }
-            : Selectable(clip.OcrText, 13));
+            ? new TextBlock { Text = clip.OcrText is null ? "Reading the text in this image…" : "No text found in this image.", FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Paint.SecondaryLabel }
+            : Selectable(clip.OcrText, 12));
         var column = Scrolling(words);
         Grid.SetColumn(column, 2);
         body.Children.Add(column);
@@ -198,31 +198,31 @@ public sealed partial class PanelWindow
     private Grid ColorBody(Clip clip)
     {
         var color = ClipColor.Parse(clip.Text) ?? new ClipColor(0, 0, 0);
-        var body = new Grid { Padding = new Thickness(18), ColumnSpacing = 18 };
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
+        var body = new Grid { Padding = new Thickness(14), ColumnSpacing = 14 };
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
         body.ColumnDefinitions.Add(new ColumnDefinition());
         body.Children.Add(new Border { Background = Paint.Of(color), CornerRadius = new CornerRadius(14), BorderBrush = Paint.Hairline, BorderThickness = new Thickness(1) });
 
-        var rows = new StackPanel { Spacing = 6 };
+        var rows = new StackPanel { Spacing = 5 };
         foreach (var notation in color.Notations())
         {
             var row = new Grid { ColumnSpacing = 12 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.Children.Add(new TextBlock { Text = notation.Label, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Paint.TertiaryLabel, VerticalAlignment = VerticalAlignment.Center });
-            var value = new TextBlock { Text = notation.Value, FontSize = 13, FontFamily = Paint.CodeFont, Foreground = Paint.Label, VerticalAlignment = VerticalAlignment.Center };
+            var value = new TextBlock { Text = notation.Value, FontSize = 12, FontFamily = Paint.CodeFont, Foreground = Paint.Label, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(value, 1);
             row.Children.Add(value);
             var button = PillButton(string.Empty, false, () => CopyText(notation.Value));
             button.Content = row;
-            button.Height = 36;
-            button.CornerRadius = new CornerRadius(10);
+            button.Height = 30;
+            button.CornerRadius = new CornerRadius(8);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             AutomationProperties.SetName(button, $"Copy {notation.Label}, {notation.Value}");
             rows.Children.Add(button);
         }
-        rows.Children.Add(new TextBlock { Text = "Click a value to copy it.", FontSize = 12, Foreground = Paint.TertiaryLabel, Margin = new Thickness(0, 4, 0, 0) });
+        rows.Children.Add(new TextBlock { Text = "Click a value to copy it.", FontSize = 11, Foreground = Paint.TertiaryLabel, Margin = new Thickness(0, 4, 0, 0) });
         Grid.SetColumn(rows, 1);
         body.Children.Add(rows);
         return body;
@@ -258,11 +258,11 @@ public sealed partial class PanelWindow
             Background = isPrimary ? Paint.Label : Paint.Raised,
             Foreground = isPrimary ? Paint.Ink : Paint.Label,
             Content = title,
-            FontSize = 13,
+            FontSize = 12,
             FontWeight = FontWeights.SemiBold,
-            Height = 30,
-            Padding = new Thickness(14, 0, 14, 0),
-            CornerRadius = new CornerRadius(15),
+            Height = 26,
+            Padding = new Thickness(11, 0, 11, 0),
+            CornerRadius = new CornerRadius(13),
         };
         button.Click += (_, _) => run();
         return button;
@@ -274,10 +274,10 @@ public sealed partial class PanelWindow
         {
             Style = (Style)Application.Current.Resources["PanelButton"],
             Background = Paint.Raised,
-            Width = 30,
-            Height = 30,
-            CornerRadius = new CornerRadius(15),
-            Content = Glyphs.Block(glyph, 12),
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            Content = Glyphs.Block(glyph, 11),
         };
         AutomationProperties.SetName(button, help);
         ToolTipService.SetToolTip(button, help);

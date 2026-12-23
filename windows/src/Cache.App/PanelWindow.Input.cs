@@ -134,10 +134,10 @@ public sealed partial class PanelWindow
         if (item is null) return;
         _selected = item;
         RenderStates();
-        const double Step = 204 + 12;
-        var left = 20 + (_shown.IndexOf(item) * Step);
+        const double Step = Card.CardWidth + 10;
+        var left = 16 + (_shown.IndexOf(item) * Step);
         // In the middle when there is room, so there is always something to see on both sides.
-        ScrollTo(left - ((Strip.ViewportWidth - 204) / 2));
+        ScrollTo(left - ((Strip.ViewportWidth - Card.CardWidth) / 2));
         if (HasPreview && item is Clip clip) ShowPreview(clip);
     }
 
@@ -166,7 +166,7 @@ public sealed partial class PanelWindow
         var delta = wheel.IsHorizontalMouseWheel ? wheel.MouseWheelDelta : -wheel.MouseWheelDelta;
         // Quick turns add up instead of each starting again from where the last one had got to.
         var from = DateTimeOffset.Now - _scrolledAt < TimeSpan.FromMilliseconds(250) ? _scrollTarget : scroller.HorizontalOffset;
-        ScrollTo(from + (delta * 1.8), scroller);
+        ScrollTo(from + (delta * 1.4), scroller);
         e.Handled = true;
     }
 

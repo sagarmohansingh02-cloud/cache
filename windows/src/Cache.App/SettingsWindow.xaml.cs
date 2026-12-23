@@ -36,7 +36,7 @@ public sealed partial class SettingsWindow : Window
         var monitor = Native.MonitorFromPoint(pointer, 2);
         var scale = Native.GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(pointer.X, pointer.Y), DisplayAreaFallback.Nearest).WorkArea;
-        int width = Math.Min((int)(700 * scale), area.Width), height = Math.Min((int)(760 * scale), area.Height - (int)(40 * scale));
+        int width = Math.Min((int)(600 * scale), area.Width), height = Math.Min((int)(620 * scale), area.Height * 4 / 5);
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + ((area.Width - width) / 2), area.Y + ((area.Height - height) / 2), width, height));
 
         Build();

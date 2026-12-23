@@ -18,8 +18,8 @@ namespace Cache.App;
 /// </summary>
 public sealed partial class PanelWindow : Window
 {
-    private const double MaxWidth = 1_000, PanelHeight = 292, ScreenMargin = 60, Shoulder = 14, BottomRadius = 30;
-    private const double PeekWidth = 184, PeekHeight = 36;
+    private const double MaxWidth = 840, PanelHeight = 216, Shoulder = 10, BottomRadius = 22;
+    private const double PeekWidth = 156, PeekHeight = 32;
 
     private enum Phase { Closed, Peek, Open }
 
@@ -28,7 +28,6 @@ public sealed partial class PanelWindow : Window
 
     private readonly Services _services;
     private readonly IntPtr _hwnd;
-    private readonly Native.SubclassProc _subclass;
     private readonly Compositor _compositor;
     private readonly RectangleClip _clip;
     private readonly DispatcherQueueTimer _pointerTimer, _peekTimer, _undoTimer, _restTimer;
@@ -62,8 +61,7 @@ public sealed partial class PanelWindow : Window
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Closing += (_, e) => { e.Cancel = true; Close(giveBackFocus: true); };
         SystemBackdrop = new TransparentBackdrop();
-        _subclass = Subclass;
-        TransparentBackdrop.Strip(_hwnd, _subclass);
+        TransparentBackdrop.Strip(_hwnd);
 
         _compositor = ElementCompositionPreview.GetElementVisual(Body).Compositor;
         _clip = _compositor.CreateRectangleClip();
@@ -88,10 +86,6 @@ public sealed partial class PanelWindow : Window
         timer.Tick += (_, _) => run();
         return timer;
     }
-
-    /// <summary>Windows paints a solid background before the content; with a transparent window that shows as a flash.</summary>
-    private static IntPtr Subclass(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr data) =>
-        message == Native.WM_ERASEBKGND ? new IntPtr(1) : Native.DefSubclassProc(hwnd, message, wParam, lParam);
 
     // MARK: - Opening and closing
 
@@ -168,6 +162,7 @@ public sealed partial class PanelWindow : Window
         LetGo();
         Pictures.Clear();
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        Native.EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle);
     }
 
     // MARK: - The window
@@ -183,7 +178,9 @@ public sealed partial class PanelWindow : Window
         // A taskbar along the top keeps its place.
         _screen.Top = info.Work.Top;
         _scale = Native.GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
-        _width = Math.Min(MaxWidth, Math.Floor((_screen.Right - _screen.Left) / _scale) - (2 * ScreenMargin));
+        // Three fifths of the screen, so there is always more desktop than panel.
+        var screen = (_screen.Right - _screen.Left) / _scale;
+        _width = Math.Floor(Math.Min(MaxWidth, Math.Max(screen * 0.62, Math.Min(620, screen - 24))));
     }
 
     private void Place(double width, double height)

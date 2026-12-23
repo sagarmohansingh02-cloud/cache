@@ -37,8 +37,8 @@ public sealed partial class PanelWindow
     private void SetUpContents()
     {
         SearchGlyph.Text = Glyphs.Search;
-        EmptyGlyph.Text = Glyphs.Sparkle;
-        SettingsButton.Content = Glyphs.Block(Glyphs.Settings, 15);
+        EmptyGlyph.Text = Glyphs.Clipboard;
+        SettingsButton.Content = Glyphs.Block(Glyphs.Settings, 13);
         Cards.ItemsSource = _shown;
         Root.FontFamilyFor(Paint.TextFont);
 
@@ -83,8 +83,15 @@ public sealed partial class PanelWindow
     {
         // Copying something that was just deleted brings it back.
         _removed.RemoveAll(r => ReferenceEquals(r, clip));
-        if (!IsOpen) _shelf = Shelf.Clipboard;
-        else Refresh();
+        if (IsOpen)
+        {
+            Refresh();
+            return;
+        }
+        // Nor does it open on a filter that would hide what was just copied.
+        _shelf = Shelf.Clipboard;
+        _filter = ClipFilter.Everything;
+        _starredOnly = false;
     }
 
     internal void DownloadArrived()
@@ -193,10 +200,10 @@ public sealed partial class PanelWindow
     {
         var ink = isActive ? Paint.Ink : Paint.Label;
         button.Background = isActive ? Paint.Label : Paint.Raised;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-        row.Children.Add(Glyphs.Block(glyph, 14, ink));
-        if (isActive) row.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
-        button.Padding = isActive ? new Thickness(12, 0, 13, 0) : default;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        row.Children.Add(Glyphs.Block(glyph, 12, ink));
+        if (isActive) row.Children.Add(new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
+        button.Padding = isActive ? new Thickness(10, 0, 11, 0) : default;
         button.Content = row;
         AutomationProperties.SetName(button, title);
         ToolTipService.SetToolTip(button, isActive ? null : $"Show {title.ToLowerInvariant()} (Tab)");
@@ -205,7 +212,7 @@ public sealed partial class PanelWindow
     private static void RenderRound(Button button, string glyph, bool isActive, string help)
     {
         button.Background = isActive ? Paint.Label : Paint.Control;
-        button.Content = Glyphs.Block(glyph, 15, isActive ? Paint.Ink : Paint.Label);
+        button.Content = Glyphs.Block(glyph, 13, isActive ? Paint.Ink : Paint.Label);
         AutomationProperties.SetName(button, help);
         ToolTipService.SetToolTip(button, help);
     }
@@ -250,9 +257,10 @@ public sealed partial class PanelWindow
             {
                 Style = (Style)Application.Current.Resources["PanelButton"],
                 Background = Paint.Raised,
-                Width = 34,
-                Height = 34,
-                Content = Glyphs.Block(Glyphs.Add, 14),
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(14),
+                Content = Glyphs.Block(Glyphs.Add, 12),
             };
             AutomationProperties.SetName(add, "New collection");
             ToolTipService.SetToolTip(add, "New collection");
@@ -274,15 +282,16 @@ public sealed partial class PanelWindow
 
     private static Button Chip(string title, int count, bool isActive, Action choose)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-        row.Children.Add(new TextBlock { Text = title, FontSize = 14, Foreground = isActive ? Paint.Ink : Paint.Label });
-        row.Children.Add(new TextBlock { Text = count.ToString(), FontSize = 14, Foreground = isActive ? Paint.InkFaint : Paint.TertiaryLabel });
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        row.Children.Add(new TextBlock { Text = title, FontSize = 12.5, Foreground = isActive ? Paint.Ink : Paint.Label });
+        row.Children.Add(new TextBlock { Text = count.ToString(), FontSize = 12.5, Foreground = isActive ? Paint.InkFaint : Paint.TertiaryLabel });
         var chip = new Button
         {
             Style = (Style)Application.Current.Resources["PanelButton"],
             Background = isActive ? Paint.Label : Paint.Raised,
-            Height = 34,
-            Padding = new Thickness(15, 0, 15, 0),
+            Height = 28,
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(12, 0, 12, 0),
             Content = row,
         };
         AutomationProperties.SetName(chip, $"{title}, {count}{(isActive ? ", selected" : string.Empty)}");
@@ -310,7 +319,7 @@ public sealed partial class PanelWindow
 
     private Border NamingField()
     {
-        var field = new TextBox { Style = (Style)Application.Current.Resources["BareTextBox"], PlaceholderText = "Collection name", FontSize = 14, Width = 150, MaxLength = 40 };
+        var field = new TextBox { Style = (Style)Application.Current.Resources["BareTextBox"], PlaceholderText = "Collection name", FontSize = 12.5, Width = 130, MaxLength = 40 };
         AutomationProperties.SetName(field, "Collection name");
         field.Loaded += (_, _) => field.Focus(FocusState.Programmatic);
         field.KeyDown += (_, e) =>
@@ -319,7 +328,7 @@ public sealed partial class PanelWindow
             e.Handled = true;
             FinishNaming(field.Text.Trim());
         };
-        return new Border { Height = 34, CornerRadius = new CornerRadius(17), BorderThickness = new Thickness(1), BorderBrush = Paint.HairlineHover, Padding = new Thickness(14, 0, 14, 0), Child = field };
+        return new Border { Height = 28, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), BorderBrush = Paint.HairlineHover, Padding = new Thickness(12, 0, 12, 0), Child = field };
     }
 
     private void FinishNaming(string name)

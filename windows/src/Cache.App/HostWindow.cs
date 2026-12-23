@@ -57,15 +57,15 @@ internal sealed class HostWindow : IDisposable
         Win32.AddClipboardFormatListener(_hwnd);
     }
 
-    /// <summary>From a second copy of the app to the one already running.</summary>
-    public static void Tell(string name, uint message)
+    /// <summary>From a second copy of the app to the one already running. False when that one has no window yet.</summary>
+    public static bool Tell(string name, uint message)
     {
         var window = Native.FindWindow(ClassPrefix + name, null);
-        if (window == IntPtr.Zero) return;
+        if (window == IntPtr.Zero) return false;
         // The copy just started by the user may come to the front; this passes that on.
         _ = Native.GetWindowThreadProcessId(window, out var process);
         Native.AllowSetForegroundWindow(process);
-        Native.PostMessage(window, message, IntPtr.Zero, IntPtr.Zero);
+        return Native.PostMessage(window, message, IntPtr.Zero, IntPtr.Zero);
     }
 
     // MARK: - Shortcut

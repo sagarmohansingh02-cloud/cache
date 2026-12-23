@@ -65,6 +65,16 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool AllowSetForegroundWindow(uint processId);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    internal static extern int FillRect(IntPtr hdc, in RECT rect, IntPtr brush);
+
+    [DllImport("gdi32.dll")]
+    internal static extern IntPtr GetStockObject(int index);
+
     // MARK: - Hotkey
 
     internal const uint MOD_NOREPEAT = 0x4000;
@@ -200,6 +210,11 @@ internal static class Native
     internal static extern bool KillTimer(IntPtr hwnd, UIntPtr id);
 
     internal const uint WM_TIMER = 0x0113;
+
+    /// <summary>Hands pages that aren't in use back to Windows.</summary>
+    [DllImport("psapi.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EmptyWorkingSet(IntPtr process);
 
     // MARK: - Desktop
 
