@@ -3,7 +3,8 @@ namespace Cache.Tests;
 /// <summary>A folder of its own for one test, gone afterwards.</summary>
 internal sealed class TestFolder : IDisposable
 {
-    public string Path { get; } = Directory.CreateTempSubdirectory("cache-test-").FullName;
+    /// <summary>Beside the tests, not in Temp: that is inside AppData, where Cache rightly never looks for downloads.</summary>
+    public string Path { get; } = Directory.CreateDirectory(System.IO.Path.Combine(AppContext.BaseDirectory, "Scratch", Guid.NewGuid().ToString("N")[..8])).FullName;
 
     public string this[string name] => System.IO.Path.Combine(Path, name);
 
@@ -22,6 +23,6 @@ internal sealed class TestFolder : IDisposable
     public void Dispose()
     {
         try { Directory.Delete(Path, recursive: true); }
-        catch (IOException) { /* Something still has a file open; Windows clears Temp itself. */ }
+        catch (IOException) { /* Something still has a file open; it is only the build folder. */ }
     }
 }
