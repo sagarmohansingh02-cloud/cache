@@ -510,7 +510,7 @@ public sealed partial class PanelWindow
             menu.Items.Add(MenuItem("Show in folder", () => ShowInFolder(record.Path)));
             menu.Items.Add(MenuItem("Copy file", async () =>
             {
-                if (await Task.Run(() => ClipboardWriter.WriteFiles([record.Path]))) ConfirmCopy(record);
+                if (await Task.Run(() => ClipboardWriter.WriteFiles(new[] { record.Path }))) ConfirmCopy(record);
             }));
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(MenuItem("Remove from Cache (keeps the file)", () => Delete(record)));

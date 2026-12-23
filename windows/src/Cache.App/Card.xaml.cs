@@ -357,7 +357,7 @@ public sealed partial class Card : UserControl
             }
             else if (Item is DownloadRecord record)
             {
-                parts.AddRange(["Download", record.Name, $"in {record.FolderName}", When.Text]);
+                parts.AddRange(new[] { "Download", record.Name, $"in {record.FolderName}", When.Text });
             }
             return string.Join(", ", parts);
         }

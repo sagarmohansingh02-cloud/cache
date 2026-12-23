@@ -148,7 +148,7 @@ public sealed partial class SettingsWindow : Window
 
         Heading("History");
         Row("Keep up to", "The oldest clips go first. Starred clips always stay.",
-            Choices([.. AppSettings.HistoryLimitOptions.Select(n => $"{n:N0} clips")], $"{Saved.HistoryLimit:N0} clips",
+            Choices(AppSettings.HistoryLimitOptions.Select(n => $"{n:N0} clips").ToArray(), $"{Saved.HistoryLimit:N0} clips",
                 value => _services.Settings.Update(nameof(SettingsData.HistoryLimit), s => s.HistoryLimit = AppSettings.HistoryLimitOptions.First(n => $"{n:N0} clips" == value))));
         var clearable = _services.Store.UnstarredCount;
         Row("Clear history", clearable == 1 ? "1 clip that isn't starred." : $"{clearable:N0} clips that aren't starred.", Buttons(("Clear history", async () =>

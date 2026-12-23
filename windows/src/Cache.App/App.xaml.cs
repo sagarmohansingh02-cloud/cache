@@ -172,14 +172,14 @@ public partial class App : Application
     private IReadOnlyList<HostWindow.TrayItem?> TrayMenu()
     {
         var settings = _services!.Settings;
-        return
-        [
+        return new List<HostWindow.TrayItem?>
+        {
             new("Open Cache", () => _panel!.Open(takeFocus: true)),
             new("Pause capture", () => settings.Update(nameof(SettingsData.IsPaused), s => s.IsPaused = !s.IsPaused), settings.Current.IsPaused),
             new("Settings", ShowSettings),
             null,
             new("Quit Cache", Quit),
-        ];
+        };
     }
 
     private void ShowSettings()

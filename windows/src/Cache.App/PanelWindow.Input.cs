@@ -185,10 +185,10 @@ public sealed partial class PanelWindow
     {
         var paths = item switch
         {
-            DownloadRecord record => [record.Path],
+            DownloadRecord record => new[] { record.Path },
             Clip { Kind: ClipKind.File } clip => clip.FilePaths,
-            Clip { Kind: ClipKind.Image } clip when FolderPath(clip) is { } path => (IReadOnlyList<string>)[path],
-            _ => [],
+            Clip { Kind: ClipKind.Image } clip when FolderPath(clip) is { } path => new[] { path },
+            _ => (IReadOnlyList<string>)Array.Empty<string>(),
         };
         _isDragging = true;
         try
@@ -246,7 +246,7 @@ public sealed partial class PanelWindow
             if (e.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 var items = await e.DataView.GetStorageItemsAsync();
-                await _services.Capture.FileDroppedFilesAsync([.. items.Select(i => i.Path).Where(p => p.Length > 0)]);
+                await _services.Capture.FileDroppedFilesAsync(items.Select(i => i.Path).Where(p => p.Length > 0).ToList());
             }
             else if (e.DataView.Contains(StandardDataFormats.Text))
             {
