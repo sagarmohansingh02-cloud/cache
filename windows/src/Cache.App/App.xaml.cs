@@ -46,6 +46,19 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        try { Start(); }
+        catch (Exception e)
+        {
+            // Half started, it would have no window and no icon, and would keep
+            // the next launch from working.
+            Log(e);
+            Native.MessageBox(IntPtr.Zero, $"Cache could not start.\n\n{e.Message}\n\nThe details are in {Path.Combine(FileStorage.Root, "LastError.txt")}.", "Cache", Native.MB_ICONERROR);
+            Environment.Exit(1);
+        }
+    }
+
+    private void Start()
+    {
         var settings = new AppSettings();
         var store = new ClipStore(settings);
         var ocr = new OcrService(Environment.ProcessPath!);

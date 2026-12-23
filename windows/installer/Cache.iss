@@ -40,10 +40,6 @@ CloseApplications=no
 [Tasks]
 Name: startup; Description: "Open Cache when I sign in, so nothing you copy is missed"
 
-[InstallDelete]
-; An update never leaves an older version's files behind.
-Type: filesandordirs; Name: "{app}\*"
-
 [Files]
 Source: "{#Published}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion

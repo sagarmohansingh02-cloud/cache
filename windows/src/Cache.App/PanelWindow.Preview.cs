@@ -30,8 +30,8 @@ public sealed partial class PanelWindow
         if (!IsOpen) return;
         var (width, height) = PreviewSize(clip);
         width = Math.Min(width, _width);
-        // A short screen gets a shorter preview, never one that runs off it.
-        height = Math.Min(height, ((_screen.Bottom - _screen.Top) / _scale) - PanelHeight - PreviewGap - 60);
+        // A small screen gets a shorter preview, so the two together never take it over.
+        height = Math.Min(height, Math.Max(190, ((_screen.Bottom - _screen.Top) / _scale * 0.62) - PanelHeight - PreviewGap));
 
         PreviewHost.Content = new Border
         {

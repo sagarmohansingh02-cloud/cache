@@ -10,7 +10,7 @@ namespace Cache.Core;
 /// </summary>
 public sealed class ClipStore : IDisposable
 {
-    private readonly SqliteConnection _database;
+    private SqliteConnection _database;
     private readonly AppSettings _settings;
     private readonly List<Clip> _clips = [];
 
@@ -25,26 +25,31 @@ public sealed class ClipStore : IDisposable
     public ClipStore(AppSettings settings, string? path = null)
     {
         _settings = settings;
-        _database = Open(path ?? FileStorage.Database);
-        Load();
+        path ??= FileStorage.Database;
+        try
+        {
+            _database = Connect(path);
+            Load();
+        }
+        catch (SqliteException e)
+        {
+            System.Diagnostics.Trace.TraceError($"Cache: the history could not be read ({e.Message}); setting it aside");
+            _database?.Dispose();
+            _clips.Clear();
+            SetAside(path);
+            _database = Connect(path);
+        }
     }
 
     // MARK: - Opening
 
     /// <summary>A store that won't open is set aside, never deleted, and a new one takes its place.</summary>
-    private static SqliteConnection Open(string path)
+    private static void SetAside(string path)
     {
-        try { return Connect(path); }
-        catch (SqliteException e)
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture);
+        foreach (var suffix in new[] { string.Empty, "-shm", "-wal" })
         {
-            System.Diagnostics.Trace.TraceError($"Cache: the history would not open ({e.Message}); setting it aside");
-            SqliteConnection.ClearAllPools();
-            var stamp = DateTime.Now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture);
-            foreach (var suffix in new[] { string.Empty, "-shm", "-wal" })
-            {
-                if (File.Exists(path + suffix)) File.Move(path + suffix, $"{path}.unreadable-{stamp}{suffix}");
-            }
-            return Connect(path);
+            if (File.Exists(path + suffix)) File.Move(path + suffix, $"{path}.unreadable-{stamp}{suffix}");
         }
     }
 

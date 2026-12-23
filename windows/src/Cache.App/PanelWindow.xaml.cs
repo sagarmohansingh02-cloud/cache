@@ -151,8 +151,23 @@ public sealed partial class PanelWindow : Window
     private void TakeFocus()
     {
         Activate();
-        Native.SetForegroundWindow(_hwnd);
+        Native.BringToFront(_hwnd);
         Search.Focus(FocusState.Programmatic);
+        _ = MakeSureAsync();
+
+        // Right after a slow start, Windows can leave the keyboard with the app
+        // behind while the panel looks ready. What you type must land here.
+        async Task MakeSureAsync()
+        {
+            foreach (var wait in new[] { 40, 120, 300 })
+            {
+                await Task.Delay(wait);
+                if (!IsOpen || _openMenus > 0) return;
+                if (Native.GetForegroundWindow() == _hwnd) continue;
+                Native.BringToFront(_hwnd);
+                Search.Focus(FocusState.Programmatic);
+            }
+        }
     }
 
     /// <summary>The panel hasn't been needed for a while: let go of what it drew.</summary>
@@ -187,7 +202,13 @@ public sealed partial class PanelWindow : Window
     {
         int pixelWidth = (int)Math.Ceiling(width * _scale), pixelHeight = (int)Math.Ceiling(height * _scale);
         var x = _screen.Left + ((_screen.Right - _screen.Left - pixelWidth) / 2);
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _screen.Top, pixelWidth, pixelHeight, Native.SWP_NOACTIVATE);
+        // Crossing to a screen with another scale, the window is told to resize
+        // itself on the way. The second pass has the last word.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _screen.Top, pixelWidth, pixelHeight, Native.SWP_NOACTIVATE);
+            if (Native.GetWindowRect(_hwnd, out var now) && now.Left == x && now.Top == _screen.Top && now.Right - now.Left == pixelWidth && now.Bottom - now.Top == pixelHeight) return;
+        }
     }
 
     private void Reveal() => AppWindow.Show(activateWindow: false);

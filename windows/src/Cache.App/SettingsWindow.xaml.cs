@@ -159,7 +159,7 @@ public sealed partial class SettingsWindow : Window
         })));
 
         Heading("Privacy");
-        Note(Glyphs.Lock, "Passwords are never saved. What a password manager marks as private is skipped before it is read.");
+        Note(Glyphs.Lock, "What a password manager marks as private is skipped before it is read. A password copied from a web page or a text file isn't marked, so delete its card if you copy one.");
         Note(Glyphs.Folder, $"Everything stays on this PC, in {FileStorage.Root}.");
         Note(Glyphs.Check, "No account, no sync, no analytics and no network requests.");
 

@@ -8,8 +8,8 @@ Press **Ctrl+Shift+V** and everything you copied is there: text, links, colors,
 code, files, images and screenshots, with the text inside your screenshots
 searchable. What you download waits on a tab of its own.
 
-Everything stays on your PC. No account, no sync, no network requests, and
-passwords are never saved.
+Everything stays on your PC: no account, no sync and no network requests. What a
+password manager marks as private is never saved.
 
 ---
 
@@ -85,6 +85,12 @@ before it reads the copy, and skips it. It checks for
 `CanIncludeInClipboardHistory` and `CanUploadToCloudClipboard`; if a mark can't
 be read, the copy is skipped too. The code is in
 [ClipboardPrivacy.cs](src/Cache.Core/ClipboardPrivacy.cs).
+
+**What it can't know.** This depends on the app marking the copy. A password
+manager's browser extension copies through the browser, which may not mark it, and
+a password copied out of a plain text file looks like any other text. If you copy
+passwords that way, delete the card, use **Settings → Ignore an app**, or pause
+capture first.
 
 Everything is kept in `%LOCALAPPDATA%\Cache`. There is no networking code.
 

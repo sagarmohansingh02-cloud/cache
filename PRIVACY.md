@@ -111,6 +111,12 @@ Cache checks for all four before it reads the copy, while it holds the clipboard
 open, so nothing can change in between. A mark it can't read counts as private.
 See `windows/src/Cache.Core/ClipboardPrivacy.cs`.
 
+The same honest limitation applies as on the Mac: Cache relies on the app marking
+the copy. A password manager's browser extension copies through the browser, which
+may not mark it, and a password copied out of a plain text file looks like any
+other text. Delete the card, use **Settings → Ignore an app**, or pause capture if
+you handle passwords that way.
+
 **Where things are.** Everything is in `%LOCALAPPDATA%\Cache`: the history
 (`Cache.db`), the pictures (`Clips`), the downloads list (`Downloads.json`), the
 settings (`Settings.json`) and, if something went wrong, the last error

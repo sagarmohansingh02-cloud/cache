@@ -62,8 +62,9 @@ public sealed class DownloadTests : IDisposable
         watcher.Arrived += _ => arrived++;
         var path = Path.Combine(downloads, "video.mp4");
         File.WriteAllText(path, "frames");
-        Assert.True(await TestFolder.Eventually(() => watcher.Records.Count == 1));
-        Assert.Equal(1, arrived);
+        // Announced just after it is added, on whichever thread stands in for the UI here.
+        Assert.True(await TestFolder.Eventually(() => arrived == 1), "the arrival was not announced");
+        Assert.Single(watcher.Records);
 
         watcher.Forget([watcher.Records[0].Id]);
         Assert.True(File.Exists(path), "taking a card off the shelf must never touch the file");

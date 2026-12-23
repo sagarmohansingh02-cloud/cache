@@ -105,6 +105,25 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void A_history_damaged_in_the_middle_is_set_aside_too()
+    {
+        using (var store = Open())
+        {
+            for (var i = 0; i < 200; i++) store.InsertText($"clip {i} " + new string('x', 400), ClipKind.Text, null);
+        }
+        // The header survives, so it opens; the pages behind it don't.
+        using (var file = File.OpenWrite(_folder["Cache.db"]))
+        {
+            file.Position = 4_096;
+            file.Write(Enumerable.Repeat((byte)0xEE, (int)file.Length - 4_096).ToArray());
+        }
+        using var again = Open();
+        Assert.Empty(again.Clips);
+        again.InsertText("still works", ClipKind.Text, null);
+        Assert.NotEmpty(Directory.EnumerateFiles(_folder.Path, "Cache.db.unreadable-*"));
+    }
+
+    [Fact]
     public void Counts_and_filters_in_one_pass()
     {
         using var store = Open();

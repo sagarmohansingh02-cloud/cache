@@ -50,6 +50,7 @@ internal static class Paint
     public static Brush CodeSurface { get; } = Get("CodeSurface");
     public static Brush CardScrim { get; } = Get("CardScrim");
     public static Brush PictureScrim { get; } = Get("PictureScrim");
+    public static Brush NamedPictureScrim { get; } = Get("NamedPictureScrim");
     public static Brush DarkSwatchScrim { get; } = Get("DarkSwatchScrim");
     public static Brush LightSwatchScrim { get; } = Get("LightSwatchScrim");
     /// <summary>Behind a corner button, so it reads over any picture.</summary>

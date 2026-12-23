@@ -132,13 +132,14 @@ public sealed partial class Card : UserControl
         var where = record.Site is { } site ? $"{record.FolderName} · {site}" : record.FolderName;
         var expectsPicture = record.Kind is DownloadKind.Image or DownloadKind.Video or DownloadKind.Document;
         var key = Pictures.ThumbnailKey(record.Path);
+        // The words first: the picture is darkened according to what sits on it.
+        ShowLines(record.Name, where);
         if (expectsPicture && Pictures.TryGet(key, out var known) && known is not null) SetPicture(known);
         else
         {
             ShowBigIcon(record.Path);
             if (expectsPicture) _ = LoadThumbnailAsync(record);
         }
-        ShowLines(record.Name, where);
         if (Picture.Visibility == Visibility.Visible) Heading.MaxLines = 1;
     }
 
@@ -235,7 +236,7 @@ public sealed partial class Card : UserControl
         Picture.Margin = isLetterboxed ? new Thickness(10, 10, 10, Lines.Visibility == Visibility.Visible ? 44 : 29) : default;
         Picture.Source = picture;
         Picture.Visibility = Visibility.Visible;
-        Scrim.Background = isLetterboxed ? Paint.CardScrim : Paint.PictureScrim;
+        Scrim.Background = isLetterboxed ? Paint.CardScrim : Lines.Visibility == Visibility.Visible ? Paint.NamedPictureScrim : Paint.PictureScrim;
     }
 
     private void ShowAppIcon(Clip clip)

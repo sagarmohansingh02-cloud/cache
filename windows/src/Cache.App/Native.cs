@@ -75,6 +75,15 @@ internal static class Native
     [DllImport("gdi32.dll")]
     internal static extern IntPtr GetStockObject(int index);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+    internal const uint MB_ICONERROR = 0x10;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int MessageBox(IntPtr owner, string text, string title, uint kind);
+
     // MARK: - Hotkey
 
     internal const uint MOD_NOREPEAT = 0x4000;
@@ -175,6 +184,29 @@ internal static class Native
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachThreadInput(uint mine, uint theirs, [MarshalAs(UnmanagedType.Bool)] bool attach);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsHungAppWindow(IntPtr hwnd);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    /// <summary>In front, with the keyboard. When Windows refuses at first, it is asked again as part of the app in front.</summary>
+    internal static void BringToFront(IntPtr hwnd)
+    {
+        SetForegroundWindow(hwnd);
+        var front = GetForegroundWindow();
+        if (front == hwnd || front == IntPtr.Zero || IsHungAppWindow(front)) return;
+        uint theirs = GetWindowThreadProcessId(front, out _), mine = GetCurrentThreadId();
+        if (theirs == 0 || theirs == mine || !AttachThreadInput(mine, theirs, true)) return;
+        SetForegroundWindow(hwnd);
+        AttachThreadInput(mine, theirs, false);
+    }
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

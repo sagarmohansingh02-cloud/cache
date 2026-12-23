@@ -16,7 +16,12 @@ internal sealed class HotZone : IDisposable
     private const uint Rest = 160;
 
     private static readonly UIntPtr RestTimer = 1;
-    private readonly Native.WndProc _procedure;
+
+    /// <summary>One for the life of the app. Windows keeps its address, so it must never be collected.</summary>
+    private static readonly Native.WndProc SharedProcedure = Procedure;
+    private static bool _isRegistered;
+    private static HotZone? _current;
+
     private readonly Action _open;
     private readonly List<IntPtr> _windows = [];
 
@@ -29,16 +34,19 @@ internal sealed class HotZone : IDisposable
     public HotZone(Action open)
     {
         _open = open;
-        _procedure = Procedure;
-        var info = new Native.WNDCLASSEX
+        _current = this;
+        var instance = Native.GetModuleHandle(null);
+        if (!_isRegistered)
         {
-            Size = (uint)Marshal.SizeOf<Native.WNDCLASSEX>(),
-            WndProc = Marshal.GetFunctionPointerForDelegate(_procedure),
-            Instance = Native.GetModuleHandle(null),
-            // A new name each time: Windows keeps the first procedure registered under a name.
-            ClassName = ClassName + Environment.TickCount64,
-        };
-        _ = Native.RegisterClassEx(ref info);
+            var info = new Native.WNDCLASSEX
+            {
+                Size = (uint)Marshal.SizeOf<Native.WNDCLASSEX>(),
+                WndProc = Marshal.GetFunctionPointerForDelegate(SharedProcedure),
+                Instance = instance,
+                ClassName = ClassName,
+            };
+            _isRegistered = Native.RegisterClassEx(ref info) != 0;
+        }
 
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
         {
@@ -48,7 +56,7 @@ internal sealed class HotZone : IDisposable
             var width = (int)(Width * scale);
             var x = about.Monitor.Left + ((about.Monitor.Right - about.Monitor.Left - width) / 2);
             const uint Extra = Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_NOACTIVATE;
-            var window = Native.CreateWindowEx(Extra, info.ClassName, null, unchecked((uint)Native.WS_POPUP), x, about.Work.Top, width, 2, IntPtr.Zero, IntPtr.Zero, info.Instance, IntPtr.Zero);
+            var window = Native.CreateWindowEx(Extra, ClassName, null, unchecked((uint)Native.WS_POPUP), x, about.Work.Top, width, 2, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
             if (window == IntPtr.Zero) return true;
             const uint Alpha = 2;
             // One step above nothing: a fully clear window isn't told about the pointer.
@@ -59,7 +67,7 @@ internal sealed class HotZone : IDisposable
         }, IntPtr.Zero);
     }
 
-    private IntPtr Procedure(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
+    private static IntPtr Procedure(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
     {
         if (message == Native.WM_MOUSEMOVE)
         {
@@ -71,7 +79,7 @@ internal sealed class HotZone : IDisposable
             Native.KillTimer(hwnd, RestTimer);
             const int LeftButton = 1;
             // Still here, not dragging a window past, and nothing has the whole screen.
-            if (IsOver(hwnd) && (Native.GetAsyncKeyState(LeftButton) & 0x8000) == 0 && !Native.SomethingIsFullScreen) _open();
+            if (IsOver(hwnd) && (Native.GetAsyncKeyState(LeftButton) & 0x8000) == 0 && !Native.SomethingIsFullScreen) _current?._open();
             return IntPtr.Zero;
         }
         return Native.DefWindowProc(hwnd, message, wParam, lParam);
@@ -89,6 +97,6 @@ internal sealed class HotZone : IDisposable
     {
         foreach (var window in _windows) Native.DestroyWindow(window);
         _windows.Clear();
-        GC.KeepAlive(_procedure);
+        if (_current == this) _current = null;
     }
 }

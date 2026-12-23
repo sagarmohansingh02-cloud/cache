@@ -34,6 +34,12 @@
         <GradientStop Color="#50000000" Offset="0.7" />
         <GradientStop Color="#CC000000" Offset="1" />
     </LinearGradientBrush>
+    <!-- A download's name sits higher up, on whatever the picture is. -->
+    <LinearGradientBrush x:Key="NamedPictureScrim" StartPoint="0.5,0" EndPoint="0.5,1">
+        <GradientStop Color="#00000000" Offset="0.28" />
+        <GradientStop Color="#A6000000" Offset="0.56" />
+        <GradientStop Color="#E0000000" Offset="1" />
+    </LinearGradientBrush>
     <LinearGradientBrush x:Key="DarkSwatchScrim" StartPoint="0.5,0" EndPoint="0.5,1">
         <GradientStop Color="#00000000" Offset="0.5" />
         <GradientStop Color="#59000000" Offset="1" />

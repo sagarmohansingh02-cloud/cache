@@ -6,10 +6,13 @@ namespace Cache.Core;
 /// <summary>Who copied. The clipboard's owner when it has one, else the window in front.</summary>
 public static class SourceAppFinder
 {
-    /// <summary>Tools whose copied pictures are screenshots.</summary>
+    /// <summary>
+    /// Whose copied pictures are screenshots. Explorer is one of them: it puts
+    /// Win+PrtScn on the clipboard, and picture files copied in it arrive as files.
+    /// </summary>
     private static readonly HashSet<string> ScreenshotTools = new(StringComparer.OrdinalIgnoreCase)
     {
-        "SnippingTool", "ScreenClippingHost", "ScreenSketch", "ShareX", "Greenshot", "Lightshot", "Flameshot", "PicPick", "Snagit32", "SnagitCapture",
+        "explorer", "SnippingTool", "ScreenClippingHost", "ScreenSketch", "ShareX", "Greenshot", "Lightshot", "Flameshot", "PicPick", "Snagit32", "SnagitCapture",
     };
 
     public static bool IsScreenshotTool(SourceApp? app) =>

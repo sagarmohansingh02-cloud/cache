@@ -93,6 +93,13 @@ public sealed class LogicTests
     [InlineData("Ctrl+F5x")]
     public void Refuses_a_shortcut_that_would_eat_a_key(string text) => Assert.Null(Shortcuts.Parse(text));
 
+    [Theory]
+    [InlineData(@"C:\Windows\explorer.exe", true)] // Win+PrtScn
+    [InlineData(@"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool\SnippingTool.exe", true)]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe", false)]
+    public void Knows_whose_pictures_are_screenshots(string path, bool expected) =>
+        Assert.Equal(expected, SourceAppFinder.IsScreenshotTool(new SourceApp("x", path)));
+
     [Fact]
     public void Every_offered_shortcut_is_readable() => Assert.All(Shortcuts.Choices, s => Assert.NotNull(Shortcuts.Parse(s)));
 
