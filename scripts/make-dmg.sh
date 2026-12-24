@@ -90,7 +90,7 @@ PRIVACY
   requests, no account, no keystroke monitoring. See PRIVACY.md in the
   repository.
 
-  https://github.com/sagarmohansingh02-cloud/cache
+  https://github.com/Sagarmohann/cache
 TXT
 
 echo "==> Building the disk image"

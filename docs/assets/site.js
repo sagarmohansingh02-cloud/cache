@@ -13,7 +13,7 @@
   "use strict";
 
   const doc = document.documentElement;
-  const REPO = "sagarmohansingh02-cloud/cache";
+  const REPO = "Sagarmohann/cache";
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -157,7 +157,7 @@
     lilac: () => swatch("#AC76FB", "Yesterday"),
     indigo: () => swatch("#5233E5", "Yesterday"),
     wiki: () => linkFace("wikipedia.org", "/wiki/Clipboard_(computing)", "12 min ago"),
-    repo: () => linkFace("github.com", "/sagarmohansingh02-cloud/cache", "1 hr ago"),
+    repo: () => linkFace("github.com", "/Sagarmohann/cache", "1 hr ago"),
     docs: () => linkFace("developer.mozilla.org", "/docs/Web/API/Clipboard", "3 hr ago"),
     meet: () => textFace("Meet at 4 — Luma Coffee, 2nd floor. Bring the prototype.", "18 min ago", "58 bytes"),
     quote: () => textFace("The notch is the one place on screen nothing else uses.", "2 hr ago", "56 bytes"),

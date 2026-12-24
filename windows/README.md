@@ -18,7 +18,7 @@ password manager marks as private is never saved.
 Requires **Windows 11, or Windows 10 version 2004 or later**, on a 64-bit PC.
 
 1. Download **`Cache-Setup-1.1.0.exe`** from
-   [the Windows release](https://github.com/sagarmohansingh02-cloud/cache/releases/tag/windows-v1.1.0).
+   [the Windows release](https://github.com/Sagarmohann/cache/releases/tag/windows-v1.1.0).
 2. Open it. Cache isn't signed with a paid certificate yet, so Windows may say
    *Windows protected your PC*. Click **More info**, then **Run anyway**.
 3. Cache installs for you alone, with no administrator prompt, and opens.
