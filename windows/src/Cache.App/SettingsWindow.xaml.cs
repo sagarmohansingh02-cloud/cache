@@ -17,6 +17,7 @@ public sealed partial class SettingsWindow : Window
 {
     private readonly Services _services;
     private readonly IntPtr _hwnd;
+    private Windows.Graphics.RectInt32? _opensAt;
 
     private SettingsData Saved => _services.Settings.Current;
 
@@ -37,7 +38,8 @@ public sealed partial class SettingsWindow : Window
         var scale = Native.GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
         var area = DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(pointer.X, pointer.Y), DisplayAreaFallback.Nearest).WorkArea;
         int width = Math.Min((int)(600 * scale), area.Width), height = Math.Min((int)(620 * scale), area.Height * 4 / 5);
-        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + ((area.Width - width) / 2), area.Y + ((area.Height - height) / 2), width, height));
+        _opensAt = new(area.X + ((area.Width - width) / 2), area.Y + ((area.Height - height) / 2), width, height);
+        AppWindow.MoveAndResize(_opensAt.Value);
 
         Build();
         _services.Settings.Changed += Rebuild;
@@ -47,6 +49,9 @@ public sealed partial class SettingsWindow : Window
     public void Show()
     {
         Activate();
+        // On a screen with another scale, Windows resizes the window as it arrives there. This has the last word, once.
+        if (_opensAt is { } place && (AppWindow.Size.Width != place.Width || AppWindow.Size.Height != place.Height)) AppWindow.MoveAndResize(place);
+        _opensAt = null;
         Native.SetForegroundWindow(_hwnd);
     }
 
@@ -74,7 +79,7 @@ public sealed partial class SettingsWindow : Window
         Row("Save new screenshots", _services.Ocr.IsAvailable
                 ? "The text in each one is read on this PC, so you can search for it."
                 : "Text can't be read yet: Windows has no text recognition language installed. Add one in Settings, Time & language, Language & region.",
-            Bound(nameof(SettingsData.CapturesScreenshots), s => s.CapturesScreenshots, (s, on) => s.CapturesScreenshots = on));
+            Bound(nameof(SettingsData.CapturesScreenshots), s => s.CapturesScreenshots, (s, on) => s.SwitchScreenshots(on)));
         if (Saved.CapturesScreenshots)
         {
             var isMissing = _services.Screenshots.Current == ScreenshotWatcher.Status.FolderMissing;
@@ -133,7 +138,7 @@ public sealed partial class SettingsWindow : Window
         }
         var add = new DropDownButton { Content = "Add app" };
         var apps = new MenuFlyout();
-        foreach (var app in _services.Store.RecentSources().Where(a => !Saved.IgnoredApps.Contains(a.Path!, StringComparer.OrdinalIgnoreCase)).Take(20))
+        foreach (var app in _services.Store.RecentSources().Where(a => !Saved.IgnoredApps.Exists(p => SourceAppFinder.IsSameApp(p, a.Path!))).Take(20))
         {
             var item = new MenuFlyoutItem { Text = app.Name ?? app.Path };
             item.Click += (_, _) => Ignore(app.Path!);
@@ -144,7 +149,7 @@ public sealed partial class SettingsWindow : Window
         browse.Click += async (_, _) => { if (await ChooseAppAsync() is { } path) Ignore(path); };
         apps.Items.Add(browse);
         add.Flyout = apps;
-        Row("Ignore an app", "A bank's app, say, or private notes. Password managers are already skipped.", add);
+        Row("Ignore an app", "A bank's app, say, or private notes. What a password manager marks as private is already skipped.", add);
 
         Heading("History");
         Row("Keep up to", "The oldest clips go first. Starred clips always stay.",
@@ -169,7 +174,7 @@ public sealed partial class SettingsWindow : Window
 
     private void Ignore(string path) => _services.Settings.Update(nameof(SettingsData.IgnoredApps), s =>
     {
-        if (!s.IgnoredApps.Contains(path, StringComparer.OrdinalIgnoreCase)) s.IgnoredApps.Add(path);
+        if (!s.IgnoredApps.Exists(p => SourceAppFinder.IsSameApp(p, path))) s.IgnoredApps.Add(path);
     });
 
     // MARK: - Pieces

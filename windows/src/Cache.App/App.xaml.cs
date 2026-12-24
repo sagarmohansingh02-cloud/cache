@@ -77,7 +77,7 @@ public partial class App : Application
 
         host.ClipboardChanged += ClipboardChanged;
         host.ShortcutPressed += panel.Toggle;
-        host.OpenRequested += () => panel.Open(takeFocus: true);
+        host.OpenRequested += () => panel.Open(takeFocus: true, fromTaskbar: true);
         host.QuitRequested += Quit;
         host.DisplaysChanged += PlaceHotZone;
         host.TrayMenu = TrayMenu;
@@ -99,11 +99,13 @@ public partial class App : Application
         {
             await Task.Delay(TimeSpan.FromSeconds(30));
             queue.TryEnqueue(store.SweepOrphans);
+            // Right after signing in, the taskbar can be too busy to take the icon.
+            queue.TryEnqueue(UpdateTray);
         });
 
         if (_startsQuietly && settings.Current.HasOpenedBefore) return;
         if (!settings.Current.HasOpenedBefore) settings.Update(nameof(SettingsData.HasOpenedBefore), s => s.HasOpenedBefore = true);
-        panel.Open(takeFocus: true);
+        panel.Open(takeFocus: true, fromTaskbar: true);
     }
 
     // MARK: - Something happened
@@ -174,7 +176,7 @@ public partial class App : Application
         var settings = _services!.Settings;
         return new List<HostWindow.TrayItem?>
         {
-            new("Open Cache", () => _panel!.Open(takeFocus: true)),
+            new("Open Cache", () => _panel!.Open(takeFocus: true, fromTaskbar: true)),
             new("Pause capture", () => settings.Update(nameof(SettingsData.IsPaused), s => s.IsPaused = !s.IsPaused), settings.Current.IsPaused),
             new("Settings", ShowSettings),
             null,

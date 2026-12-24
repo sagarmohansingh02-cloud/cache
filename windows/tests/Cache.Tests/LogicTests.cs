@@ -100,6 +100,33 @@ public sealed class LogicTests
     public void Knows_whose_pictures_are_screenshots(string path, bool expected) =>
         Assert.Equal(expected, SourceAppFinder.IsScreenshotTool(new SourceApp("x", path)));
 
+    [Theory]
+    [InlineData(@"C:\Program Files\WindowsApps\8bitSolutionsLLC.bitwardendesktop_2026.10.1.0_x64__h4e712dmw3xyy\app\Bitwarden.exe",
+        @"C:\Program Files\WindowsApps\8bitSolutionsLLC.bitwardendesktop_2026.12.0.0_x64__h4e712dmw3xyy\app\Bitwarden.exe", true)]
+    [InlineData(@"C:\Users\me\AppData\Local\slack\app-4.41.98\slack.exe", @"c:\users\me\appdata\local\slack\app-4.42.0\slack.exe", true)]
+    [InlineData(@"C:\Windows\notepad.exe", @"C:\WINDOWS\Notepad.exe", true)]
+    [InlineData(@"C:\Program Files\WindowsApps\One.App_1.0.0.0_x64__aaaa\a.exe", @"C:\Program Files\WindowsApps\Two.App_1.0.0.0_x64__aaaa\a.exe", false)]
+    [InlineData(@"C:\Program Files\WindowsApps\One.App_1.0.0.0_x64__aaaa\a.exe", @"C:\Program Files\WindowsApps\One.App_1.0.0.0_x64__bbbb\a.exe", false)]
+    [InlineData(@"C:\Users\me\AppData\Local\slack\app-4.41.98\slack.exe", @"C:\Users\me\AppData\Local\discord\app-4.41.98\discord.exe", false)]
+    public void Knows_an_app_after_it_updates(string before, string after, bool expected) =>
+        Assert.Equal(expected, SourceAppFinder.IsSameApp(before, after));
+
+    [Theory]
+    [InlineData("setup.exe", DownloadKind.App)]
+    [InlineData("invoice.pdf.vbs", DownloadKind.App)]
+    [InlineData("run.JS", DownloadKind.App)]
+    [InlineData("site.url", DownloadKind.App)]
+    [InlineData("shortcut.lnk", DownloadKind.App)]
+    [InlineData("tweak.reg", DownloadKind.App)]
+    [InlineData("saver.scr", DownloadKind.App)]
+    [InlineData("invoice.pdf", DownloadKind.Document)]
+    [InlineData("photo.png", DownloadKind.Image)]
+    [InlineData("font.ttf", DownloadKind.Other)]
+    public void Knows_what_would_run(string name, DownloadKind expected) => Assert.Equal(expected, FileTypes.KindOf(name));
+
+    [Fact]
+    public void The_drive_windows_is_on_is_built_in() => Assert.False(ExternalDrive.Is(Path.GetPathRoot(Environment.SystemDirectory)!));
+
     [Fact]
     public void Every_offered_shortcut_is_readable() => Assert.All(Shortcuts.Choices, s => Assert.NotNull(Shortcuts.Parse(s)));
 

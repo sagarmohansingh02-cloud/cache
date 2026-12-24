@@ -5,6 +5,7 @@
     <RootNamespace>Cache.Core</RootNamespace>
     <AssemblyName>Cache.Core</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
 
   <ItemGroup>

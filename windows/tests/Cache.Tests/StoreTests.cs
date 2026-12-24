@@ -95,6 +95,62 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void Deleted_text_is_gone_while_cache_is_still_running()
+    {
+        const string secret = "another-particular-sentence-4471";
+        using var store = Open();
+        var clip = store.InsertText(secret, ClipKind.Text, null);
+        store.InsertText("something else", ClipKind.Text, null);
+        store.Delete([clip.Id]);
+        // Not Cache.db-shm: it is only an index of page numbers, and locked while it is in use.
+        foreach (var file in Directory.EnumerateFiles(_folder.Path, "Cache.db*").Where(f => !f.EndsWith("-shm", StringComparison.Ordinal)))
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var contents = new MemoryStream();
+            stream.CopyTo(contents);
+            Assert.DoesNotContain(secret, System.Text.Encoding.Latin1.GetString(contents.ToArray()), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_history_that_is_only_out_of_reach_stays_where_it_is()
+    {
+        using (var store = Open()) store.InsertText("keep me", ClipKind.Text, null);
+        using (new FileStream(_folder["Cache.db"], FileMode.Open, FileAccess.ReadWrite, FileShare.Delete)) // It could still be moved.
+        {
+            Assert.ThrowsAny<Exception>(() => Open().Dispose());
+        }
+        Assert.Empty(Directory.EnumerateFiles(_folder.Path, "Cache.db.unreadable-*"));
+        using var again = Open();
+        Assert.Equal("keep me", Assert.Single(again.Clips).Text);
+    }
+
+    [Fact]
+    public void A_history_set_aside_keeps_its_pictures()
+    {
+        string Picture(string name, int daysOld)
+        {
+            var path = Path.Combine(FileStorage.Clips, name);
+            File.WriteAllText(path, "a picture");
+            File.SetCreationTimeUtc(path, DateTime.UtcNow.AddDays(-daysOld));
+            return path;
+        }
+        string picture = Picture("belongs-to-the-old-history.png", 3), orphan = Picture("left-behind-since.png", 1);
+        var aside = FileStorage.Database + ".unreadable-2026-12-24-000000";
+        File.WriteAllText(aside, "the old history");
+        File.SetLastWriteTimeUtc(aside, DateTime.UtcNow.AddDays(-2));
+        try
+        {
+            FileStorage.SweepOrphans(new HashSet<string>());
+            Assert.True(File.Exists(picture), "the set-aside history lost a picture");
+            Assert.False(File.Exists(orphan), "a picture nothing refers to was kept");
+        }
+        finally { File.Delete(aside); }
+        FileStorage.SweepOrphans(new HashSet<string>());
+        Assert.False(File.Exists(picture), "a picture nothing refers to was kept");
+    }
+
+    [Fact]
     public void A_damaged_history_is_set_aside_not_lost()
     {
         File.WriteAllText(_folder["Cache.db"], new string('?', 5_000));
@@ -150,4 +206,44 @@ public sealed class StoreTests : IDisposable
         File.WriteAllText(_folder["Settings.json"], "{ not json");
         Assert.True(new AppSettings(_folder["Settings.json"]).Current.ShowsDownloads);
     }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("null")]
+    [InlineData("")]
+    [InlineData("\0\0\0\0\0\0\0\0")] // What a power cut can leave behind.
+    public void Damaged_settings_capture_nothing_and_remove_nothing(string contents)
+    {
+        File.WriteAllText(_folder["Settings.json"], contents);
+        var settings = new AppSettings(_folder["Settings.json"]).Current;
+        Assert.True(settings.IsPaused);
+        Assert.Equal(AppSettings.MaxHistoryLimit, settings.HistoryLimit);
+        Assert.Equal(contents, File.ReadAllText(Assert.Single(Directory.EnumerateFiles(_folder.Path, "Settings.json.unreadable-*"))));
+    }
+
+    [Fact]
+    public async Task Settings_another_program_is_reading_are_waited_for()
+    {
+        _settings.Update(nameof(SettingsData.IgnoredApps), s => s.IgnoredApps.Add(@"C:\bank.exe"));
+        var held = new FileStream(_folder["Settings.json"], FileMode.Open, FileAccess.Read, FileShare.None);
+        var letGo = Task.Run(async () => { await Task.Delay(150); held.Dispose(); });
+        var settings = new AppSettings(_folder["Settings.json"]).Current;
+        await letGo;
+        Assert.False(settings.IsPaused);
+        Assert.Single(settings.IgnoredApps);
+    }
+
+    [Fact]
+    public void Settings_that_stay_locked_are_never_written_over()
+    {
+        _settings.Update(nameof(SettingsData.IgnoredApps), s => s.IgnoredApps.Add(@"C:\bank.exe"));
+        using (new FileStream(_folder["Settings.json"], FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => new AppSettings(_folder["Settings.json"]));
+        }
+        Assert.Single(new AppSettings(_folder["Settings.json"]).Current.IgnoredApps);
+    }
+
+    [Fact]
+    public void A_first_start_is_not_paused() => Assert.False(new AppSettings(_folder["Nothing here.json"]).Current.IsPaused);
 }

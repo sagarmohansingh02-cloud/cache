@@ -33,7 +33,11 @@ public static class FileTypes
     private static readonly HashSet<string> Audio = Set("mp3 wav m4a aac flac ogg opus wma aiff aif mid");
     private static readonly HashSet<string> Documents = Set("pdf doc docx xls xlsx xlsm ppt pptx txt md rtf csv odt ods odp epub html htm pages numbers key json xml");
     private static readonly HashSet<string> Archives = Set("zip rar 7z tar gz tgz bz2 xz zst iso cab");
-    private static readonly HashSet<string> Apps = Set("exe msi msix msixbundle appx appxbundle apk dmg pkg bat cmd ps1 jar");
+
+    /// <summary>Installers, and everything else that runs when it is opened: scripts, shortcuts and files that change Windows.</summary>
+    private static readonly HashSet<string> Apps = Set(
+        "exe msi msp msix msixbundle appx appxbundle appinstaller application appref-ms apk dmg pkg com scr pif cpl msc jar jnlp "
+        + "bat cmd ps1 psm1 vbs vbe js jse wsf wsh hta py pyw reg lnk url chm settingcontent-ms diagcab");
 
     /// <summary>Pictures Windows can decode by itself, so they can be shown and stored.</summary>
     private static readonly HashSet<string> Decodable = Set("png jpg jpeg jfif gif bmp webp heic heif tif tiff ico");

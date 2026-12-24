@@ -24,10 +24,10 @@ public sealed class CaptureService
     public async Task FileClipboardAsync(SourceApp? source, bool hasOwner)
     {
         if (_settings.Current.IsPaused) return;
-        if (source?.Path is { } path && _settings.Current.IgnoredApps.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
+        if (source?.Path is { } path && _settings.Current.IgnoredApps.Exists(ignored => SourceAppFinder.IsSameApp(ignored, path))) return;
 
-        var ignored = _settings.IgnoredKinds;
-        var content = await Task.Run(() => ClipboardReader.Read(ignored));
+        var ignoredKinds = _settings.IgnoredKinds;
+        var content = await Task.Run(() => ClipboardReader.Read(ignoredKinds));
         if (content is null || _settings.Current.IsPaused) return;
 
         if (content.Image is null)

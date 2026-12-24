@@ -136,6 +136,21 @@ internal static class Win32
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     internal static extern int SHGetKnownFolderPath(in Guid id, uint flags, IntPtr token, out IntPtr path);
 
+    // MARK: - Drives
+
+    internal const uint FILE_SHARE_READ_WRITE = 3;
+    internal const uint OPEN_EXISTING = 3;
+    internal const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
+        string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DeviceIoControl(
+        Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, byte[] input, int inputSize, [Out] byte[] output, int outputSize, out int returned, IntPtr overlapped);
+
     // MARK: - Shell pictures
 
     [StructLayout(LayoutKind.Sequential)]

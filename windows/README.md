@@ -17,8 +17,8 @@ password manager marks as private is never saved.
 
 Requires **Windows 11, or Windows 10 version 2004 or later**, on a 64-bit PC.
 
-1. Download **`Cache-Setup-1.0.0.exe`** from
-   [the Windows release](https://github.com/sagarmohansingh02-cloud/cache/releases/tag/windows-v1.0.0).
+1. Download **`Cache-Setup-1.0.1.exe`** from
+   [the Windows release](https://github.com/sagarmohansingh02-cloud/cache/releases/tag/windows-v1.0.1).
 2. Open it. Cache isn't signed with a paid certificate yet, so Windows may say
    *Windows protected your PC*. Click **More info**, then **Run anyway**.
 3. Cache installs for you alone, with no administrator prompt, and opens.
@@ -46,7 +46,8 @@ recogniser built into Windows, so a receipt turns up by anything printed on it.
 **Keeps every download at hand.** Windows marks files that come from the internet,
 and Cache looks for that mark in all of your own folders, not only in Downloads.
 Drag a card out and a copy lands there; the original stays where it was. Move or
-rename the file and its card follows.
+rename the file and its card follows. A folder on a USB drive is watched only if
+you add it in Settings, and Windows can't eject the drive until you remove it there.
 
 **Knows what things are.** Links, colors, code, files and images each get their
 own filter. A color shows as a swatch, with HEX, RGB, HSL and CMYK one click away.
@@ -92,7 +93,9 @@ a password copied out of a plain text file looks like any other text. If you cop
 passwords that way, delete the card, use **Settings → Ignore an app**, or pause
 capture first.
 
-Everything is kept in `%LOCALAPPDATA%\Cache`. There is no networking code.
+Everything is kept in `%LOCALAPPDATA%\Cache`. There is no networking code. If the
+history file is ever damaged, Cache starts a new one and leaves the old one beside
+it, named `Cache.db.unreadable-…`, with its pictures. Delete it if you don't want it.
 
 ---
 

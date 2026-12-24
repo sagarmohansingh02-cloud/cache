@@ -90,7 +90,8 @@ internal sealed class HostWindow : IDisposable
             _icon = Native.LoadImage(IntPtr.Zero, Path.Combine(AppContext.BaseDirectory, "Assets", "Cache.ico"), Icon, size, size, LoadFromFile);
         }
         var data = TrayData();
-        _hasTrayIcon = Native.Shell_NotifyIcon(_hasTrayIcon ? Native.NIM_MODIFY : Native.NIM_ADD, ref data);
+        // Change it if it is there, else add it. Windows can add an icon and still report that it didn't.
+        _hasTrayIcon = Native.Shell_NotifyIcon(Native.NIM_MODIFY, ref data) || Native.Shell_NotifyIcon(Native.NIM_ADD, ref data);
         if (!_hasTrayIcon) return;
         data.Version = 4;
         Native.Shell_NotifyIcon(Native.NIM_SETVERSION, ref data);
@@ -138,7 +139,6 @@ internal sealed class HostWindow : IDisposable
             if (message == QuitMessage) { QuitRequested?.Invoke(); return IntPtr.Zero; }
             if (message == TaskbarCreated)
             {
-                _hasTrayIcon = false;
                 ShowTrayIcon(_tip);
                 return IntPtr.Zero;
             }

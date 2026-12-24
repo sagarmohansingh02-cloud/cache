@@ -38,7 +38,8 @@ SolidCompression=yes
 CloseApplications=no
 
 [Tasks]
-Name: startup; Description: "Open Cache when I sign in, so nothing you copy is missed"
+; Asked once. After that the switch in Cache's own Settings decides.
+Name: startup; Description: "Open Cache when I sign in, so nothing you copy is missed"; Flags: checkedonce
 
 [Files]
 Source: "{#Published}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
@@ -86,6 +87,14 @@ begin
     Tries := Tries + 1;
   end;
   Result := not IsOpen;
+end;
+
+{ An update has nothing to ask: the choice on that page was made the first time. }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if PageID = wpSelectTasks then
+    Result := FileExists(ExpandConstant('{app}\Cache.exe'));
 end;
 
 const

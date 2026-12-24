@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Cache.Core.Interop;
 
 namespace Cache.Core;
 
 /// <summary>Who copied. The clipboard's owner when it has one, else the window in front.</summary>
-public static class SourceAppFinder
+public static partial class SourceAppFinder
 {
     /// <summary>
     /// Whose copied pictures are screenshots. Explorer is one of them: it puts
@@ -17,6 +18,24 @@ public static class SourceAppFinder
 
     public static bool IsScreenshotTool(SourceApp? app) =>
         app?.Path is { } path && ScreenshotTools.Contains(Path.GetFileNameWithoutExtension(path));
+
+    /// <summary>
+    /// The same app, even after an update moved it. Store apps, and apps such as
+    /// Slack and Discord, live in a folder with the version in its name.
+    /// </summary>
+    public static bool IsSameApp(string path, string other) =>
+        string.Equals(WithoutVersion(path), WithoutVersion(other), StringComparison.OrdinalIgnoreCase);
+
+    private static string WithoutVersion(string path) =>
+        VersionFolder().Replace(StoreFolder().Replace(path, @"\WindowsApps\$1_$2\"), @"\app\");
+
+    /// <summary><c>\WindowsApps\Name_1.2.3.0_x64__publisher\</c></summary>
+    [GeneratedRegex(@"\\WindowsApps\\([^\\_]+)_[^\\]+_([^\\_]+)\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StoreFolder();
+
+    /// <summary><c>\app-1.2.3\</c></summary>
+    [GeneratedRegex(@"\\app-\d[^\\]*\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionFolder();
 
     /// <summary>False after Print Screen, which copies without any window owning the clipboard.</summary>
     public static bool ClipboardHasOwner => Win32.GetClipboardOwner() != IntPtr.Zero;

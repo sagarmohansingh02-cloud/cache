@@ -10,6 +10,8 @@ namespace Cache.Core;
 /// </summary>
 public sealed class ClipStore : IDisposable
 {
+    private const int Corrupt = 11, NotADatabase = 26;
+
     private SqliteConnection _database;
     private readonly AppSettings _settings;
     private readonly List<Clip> _clips = [];
@@ -31,7 +33,8 @@ public sealed class ClipStore : IDisposable
             _database = Connect(path);
             Load();
         }
-        catch (SqliteException e)
+        // Only a damaged file. A full disk, or a file another program holds, leaves a good history where it is.
+        catch (SqliteException e) when (e.SqliteErrorCode is Corrupt or NotADatabase)
         {
             System.Diagnostics.Trace.TraceError($"Cache: the history could not be read ({e.Message}); setting it aside");
             _database?.Dispose();
@@ -317,6 +320,7 @@ public sealed class ClipStore : IDisposable
         var doomed = ids.Select(Find).OfType<Clip>().ToList();
         if (doomed.Count == 0) return;
         Remove(doomed);
+        ForgetWhatWasDeleted();
         Changed?.Invoke();
     }
 
@@ -325,11 +329,16 @@ public sealed class ClipStore : IDisposable
     {
         var doomed = _clips.Where(c => !c.IsPinned).ToList();
         Remove(doomed);
-        // What was cleared shouldn't linger in the write-ahead log either.
-        Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        ForgetWhatWasDeleted();
         Changed?.Invoke();
         return doomed.Count;
     }
+
+    /// <summary>
+    /// Deleted text would stay readable in the write-ahead log for days. Not
+    /// done when the history limit removes a clip: that can be on every copy.
+    /// </summary>
+    private void ForgetWhatWasDeleted() => Execute("PRAGMA wal_checkpoint(TRUNCATE)");
 
     /// <summary>Applies a history limit that was just lowered.</summary>
     public void ApplyHistoryLimit()

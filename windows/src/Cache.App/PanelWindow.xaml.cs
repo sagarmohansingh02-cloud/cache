@@ -96,7 +96,12 @@ public sealed partial class PanelWindow : Window
         else Open(takeFocus: true);
     }
 
-    public void Open(bool takeFocus)
+    /// <param name="takeFocus">Ready to type in, or only to be looked at and clicked.</param>
+    /// <param name="fromTaskbar">
+    /// Opened from the tray, the Start menu or the installer. What is in front
+    /// then isn't the app you were in, and that is the one to go back to.
+    /// </param>
+    public void Open(bool takeFocus, bool fromTaskbar = false)
     {
         _peekTimer.Stop();
         _restTimer.Stop();
@@ -107,7 +112,8 @@ public sealed partial class PanelWindow : Window
         }
 
         var front = Native.GetForegroundWindow();
-        if (front != _hwnd) _previousWindow = front;
+        if (fromTaskbar) _previousWindow = Native.AppBehind();
+        else if (front != _hwnd) _previousWindow = front;
         OpenedAt = DateTimeOffset.Now;
         _phase = Phase.Open;
         _pointerHasBeenInside = false;

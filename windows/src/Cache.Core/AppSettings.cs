@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -21,6 +22,13 @@ public sealed class SettingsData
     public bool ShowsDownloadPeek { get; set; } = true;
     public List<string> DownloadFolders { get; set; } = [];
     public bool HasOpenedBefore { get; set; }
+
+    /// <summary>Switching back on starts from now: what was taken while it was off was deliberately not wanted.</summary>
+    public void SwitchScreenshots(bool on)
+    {
+        CapturesScreenshots = on;
+        if (on) LastScreenshotFiledAt = DateTimeOffset.UtcNow;
+    }
 }
 
 /// <summary>The shortcuts Cache can be opened with, as "Ctrl+Shift+V".</summary>
@@ -107,15 +115,34 @@ public sealed class AppSettings
 
     private static SettingsData Load(string path)
     {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (!File.Exists(path)) return new SettingsData();
+                return JsonSerializer.Deserialize(File.ReadAllBytes(path), CacheJson.Default.SettingsData) ?? throw new JsonException("The file is empty.");
+            }
+            catch (IOException) when (attempt < 10) { Thread.Sleep(50); /* A backup or a virus scanner has it for a moment. */ }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+            {
+                // Cache still starts, but the apps to ignore and the history's
+                // size are unknown now. So nothing is captured until you say so,
+                // and nothing is removed for being over a limit.
+                System.Diagnostics.Trace.TraceError($"Cache: the settings could not be read ({e.Message}); starting paused");
+                // Still held by another program, with no copy kept: the next change would write over good settings. Better not to start.
+                if (!SetAside(path) && e is IOException) throw;
+                return new SettingsData { IsPaused = true, HistoryLimit = MaxHistoryLimit };
+            }
+        }
+    }
+
+    private static bool SetAside(string path)
+    {
         try
         {
-            if (!File.Exists(path)) return new SettingsData();
-            return JsonSerializer.Deserialize(File.ReadAllBytes(path), CacheJson.Default.SettingsData) ?? new SettingsData();
+            File.Copy(path, $"{path}.unreadable-{DateTime.Now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}", overwrite: true);
+            return true;
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-        {
-            // A damaged file means defaults, not an app that won't start.
-            return new SettingsData();
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 }

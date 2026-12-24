@@ -237,7 +237,8 @@ public sealed class DownloadsWatcher : IDisposable
 
         /// <summary>
         /// Your own folders and other built-in drives. Not AppData, where apps
-        /// write all day long and nothing is ever downloaded for you to find.
+        /// write all day long and nothing is ever downloaded for you to find,
+        /// and not external drives: Windows won't eject one that is watched.
         /// </summary>
         private static List<string> Roots(string downloads, string[] added)
         {
@@ -256,7 +257,7 @@ public sealed class DownloadsWatcher : IDisposable
                     .Where(d => (d.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0 && !d.Name.StartsWith('.'))
                     .Select(d => d.FullName));
                 var system = Path.GetPathRoot(Environment.SystemDirectory);
-                wanted.AddRange(DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady && d.Name != system).Select(d => d.Name));
+                wanted.AddRange(DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady && d.Name != system && !ExternalDrive.Is(d.Name)).Select(d => d.Name));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* The named folders are still watched. */ }
 

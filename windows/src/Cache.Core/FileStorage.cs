@@ -40,11 +40,14 @@ public static class FileStorage
     /// <summary>Pictures no clip refers to any more — left by a crash, or by a file that was open when its clip went.</summary>
     public static void SweepOrphans(IReadOnlySet<string> known)
     {
+        // A history that was set aside still owns its pictures, all older than
+        // itself. Without them it couldn't be brought back.
+        var aside = new DirectoryInfo(Root).EnumerateFiles(Path.GetFileName(Database) + ".unreadable-*").Select(f => f.LastWriteTimeUtc).DefaultIfEmpty().Max();
         // An hour's grace: a picture being filed right now isn't in the database yet.
         var cutoff = DateTime.UtcNow.AddHours(-1);
         foreach (var file in new DirectoryInfo(Clips).EnumerateFiles())
         {
-            if (!known.Contains(file.Name) && file.CreationTimeUtc < cutoff) Delete(file.FullName);
+            if (!known.Contains(file.Name) && file.CreationTimeUtc < cutoff && file.CreationTimeUtc > aside) Delete(file.FullName);
         }
     }
 
@@ -52,7 +55,12 @@ public static class FileStorage
     public static void WriteAtomically(string path, byte[] contents)
     {
         var temporary = path + ".new";
-        File.WriteAllBytes(temporary, contents);
+        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(contents);
+            // On the disk before the swap, or a power cut could leave an empty file in place of a good one.
+            stream.Flush(flushToDisk: true);
+        }
         File.Move(temporary, path, overwrite: true);
     }
 }

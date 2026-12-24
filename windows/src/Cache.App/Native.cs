@@ -186,6 +186,47 @@ internal static class Native
     internal static extern bool SetForegroundWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
+    private static extern IntPtr GetTopWindow(IntPtr parent);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint which);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetShellWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint value, uint size);
+
+    /// <summary>
+    /// The app you were in, for when the taskbar or the Start menu is in front:
+    /// the nearest ordinary window, which can be Cache's own Settings. Zero when there is only the desktop.
+    /// </summary>
+    internal static IntPtr AppBehind()
+    {
+        const uint Next = 2, Cloaked = 14;
+        // The taskbar, the Start menu and Cache's own panel are among these.
+        const long NotAnApp = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        var hwnd = GetTopWindow(IntPtr.Zero);
+        // Windows come and go while they are counted, so not forever.
+        for (var seen = 0; hwnd != IntPtr.Zero && hwnd != GetShellWindow() && seen < 1_000; hwnd = GetWindow(hwnd, Next), seen++)
+        {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || (GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64() & NotAnApp) != 0) continue;
+            // On another virtual desktop, or a Store app that is asleep.
+            if (DwmGetWindowAttribute(hwnd, Cloaked, out var cloaked, sizeof(uint)) == 0 && cloaked != 0) continue;
+            return hwnd;
+        }
+        return IntPtr.Zero;
+    }
+
+    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AttachThreadInput(uint mine, uint theirs, [MarshalAs(UnmanagedType.Bool)] bool attach);
 
