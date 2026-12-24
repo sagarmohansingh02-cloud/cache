@@ -46,6 +46,9 @@ public sealed partial class PanelWindow : Window
 
     public bool IsOpen => _phase == Phase.Open;
 
+    /// <summary>The panel is off the screen again, and what was under it is uncovered.</summary>
+    public event Action? HasClosed;
+
     internal PanelWindow(Services services)
     {
         _services = services;
@@ -149,6 +152,7 @@ public sealed partial class PanelWindow : Window
         {
             if (_phase != Phase.Closed) return;
             Conceal();
+            HasClosed?.Invoke();
             FinishClosing();
             _restTimer.Start();
         });

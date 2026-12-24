@@ -70,8 +70,8 @@ public sealed partial class SettingsWindow : Window
         Row("Open Cache when I sign in", null, Switch(LaunchAtSignIn.IsEnabled, on => LaunchAtSignIn.Set(on)));
         Row("Shortcut", _services.ShortcutWorks ? "Opens Cache from any app." : "Another app is using this one. Choose a different shortcut.",
             Choices(Shortcuts.Choices, Saved.Shortcut, value => _services.Settings.Update(nameof(SettingsData.Shortcut), s => s.Shortcut = value)));
-        Row("Open at the top of the screen", "Rest the pointer on the middle of the top edge and Cache drops down.",
-            Bound(nameof(SettingsData.OpensAtTopEdge), s => s.OpensAtTopEdge, (s, on) => s.OpensAtTopEdge = on));
+        Row("Dot at the top of the screen", "Move the pointer onto it and Cache opens. It hides while something fills the screen.",
+            Bound(nameof(SettingsData.ShowsDot), s => s.ShowsDot, (s, on) => s.ShowsDot = on));
         Row("Show when something is copied", "A small tab at the top of the screen, for a moment.",
             Bound(nameof(SettingsData.ShowsCopyPeek), s => s.ShowsCopyPeek, (s, on) => s.ShowsCopyPeek = on));
 

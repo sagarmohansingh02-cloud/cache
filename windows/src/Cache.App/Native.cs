@@ -8,7 +8,7 @@ internal static class Native
     // MARK: - Messages
 
     internal const uint WM_DESTROY = 0x0002, WM_CLOSE = 0x0010, WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016, WM_NULL = 0x0000;
-    internal const uint WM_HOTKEY = 0x0312, WM_CLIPBOARDUPDATE = 0x031D, WM_APP = 0x8000, WM_DISPLAYCHANGE = 0x007E;
+    internal const uint WM_HOTKEY = 0x0312, WM_CLIPBOARDUPDATE = 0x031D, WM_APP = 0x8000, WM_DISPLAYCHANGE = 0x007E, WM_DPICHANGED = 0x02E0;
     internal const uint WM_CONTEXTMENU = 0x007B, WM_MOUSEMOVE = 0x0200, WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_ERASEBKGND = 0x0014;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -327,6 +327,99 @@ internal static class Native
 
     /// <summary>A game, a film or a slideshow has the whole screen. Nothing of Cache's should appear over it.</summary>
     internal static bool SomethingIsFullScreen => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+
+    // MARK: - A small picture as a window
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BLENDFUNCTION { public byte Operation, Flags, Opacity, Format; }
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr thing);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateDIBSection(IntPtr hdc, ref Cache.Core.Interop.Win32.BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UpdateLayeredWindow(
+        IntPtr hwnd, IntPtr screen, in POINT at, in Cache.Core.Interop.Win32.SIZE size, IntPtr source, in POINT from, uint colorKey, in BLENDFUNCTION blend, uint flags);
+
+    /// <summary>Gives a layered window its picture: rows from the top, four bytes a pixel, colours multiplied by the opacity.</summary>
+    internal static void ShowPicture(IntPtr hwnd, POINT at, int width, int height, byte[] pixels)
+    {
+        var info = new Cache.Core.Interop.Win32.BITMAPINFOHEADER
+        {
+            Size = (uint)Marshal.SizeOf<Cache.Core.Interop.Win32.BITMAPINFOHEADER>(), Width = width, Height = -height, Planes = 1, BitCount = 32,
+        };
+        var source = CreateCompatibleDC(IntPtr.Zero);
+        var bitmap = CreateDIBSection(source, ref info, 0, out var bits, IntPtr.Zero, 0);
+        if (bitmap != IntPtr.Zero)
+        {
+            Marshal.Copy(pixels, 0, bits, pixels.Length);
+            var before = SelectObject(source, bitmap);
+            const byte PerPixel = 1;
+            const uint Alpha = 2;
+            UpdateLayeredWindow(hwnd, IntPtr.Zero, at, new Cache.Core.Interop.Win32.SIZE { Width = width, Height = height }, source, default, 0,
+                new BLENDFUNCTION { Opacity = 255, Format = PerPixel }, Alpha);
+            SelectObject(source, before);
+            DeleteObject(bitmap);
+        }
+        DeleteDC(source);
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    /// <summary>Whether what fills a screen fills this one.</summary>
+    internal static bool SomethingFills(IntPtr monitor) => SomethingIsFullScreen && MonitorFromWindow(GetForegroundWindow(), 0) == monitor;
+
+    internal static void HideFromScreenshots(IntPtr hwnd)
+    {
+        const uint ExcludeFromCapture = 0x11;
+        SetWindowDisplayAffinity(hwnd, ExcludeFromCapture);
+    }
+
+    // MARK: - Knowing when something fills the screen
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct APPBARDATA
+    {
+        public uint Size;
+        public IntPtr Window;
+        public uint CallbackMessage, Edge;
+        public RECT Bounds;
+        public IntPtr Parameter;
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern UIntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
+
+    /// <summary>What the taskbar's own neighbours are told: 1, it moved; 2, something fills the screen or no longer does.</summary>
+    internal const int ABN_POSCHANGED = 1, ABN_FULLSCREENAPP = 2;
+
+    /// <summary>Asks to be told what the taskbar is told. Takes no room on the screen.</summary>
+    internal static void ListenToTaskbar(IntPtr hwnd, uint message)
+    {
+        var data = new APPBARDATA { Size = (uint)Marshal.SizeOf<APPBARDATA>(), Window = hwnd, CallbackMessage = message };
+        SHAppBarMessage(0, ref data);
+    }
+
+    internal static void StopListeningToTaskbar(IntPtr hwnd)
+    {
+        var data = new APPBARDATA { Size = (uint)Marshal.SizeOf<APPBARDATA>(), Window = hwnd };
+        SHAppBarMessage(1, ref data);
+    }
 
     // MARK: - Transparency
 

@@ -17,8 +17,8 @@ password manager marks as private is never saved.
 
 Requires **Windows 11, or Windows 10 version 2004 or later**, on a 64-bit PC.
 
-1. Download **`Cache-Setup-1.0.1.exe`** from
-   [the Windows release](https://github.com/sagarmohansingh02-cloud/cache/releases/tag/windows-v1.0.1).
+1. Download **`Cache-Setup-1.1.0.exe`** from
+   [the Windows release](https://github.com/sagarmohansingh02-cloud/cache/releases/tag/windows-v1.1.0).
 2. Open it. Cache isn't signed with a paid certificate yet, so Windows may say
    *Windows protected your PC*. Click **More info**, then **Run anyway**.
 3. Cache installs for you alone, with no administrator prompt, and opens.
@@ -33,8 +33,9 @@ history too.
 
 **Opens from anywhere.** Ctrl+Shift+V drops the panel down with the search field
 ready. Some apps use that shortcut for *paste as plain text*, so Settings has
-four others. There is also a switch that opens Cache when the pointer rests on
-the middle of the screen's top edge.
+four others. Or move the pointer onto the small dot at the middle of the screen's
+top edge, and Cache opens by itself. The dot hides while a film or a game fills
+the screen, and there is a switch for it in Settings.
 
 **Catches every screenshot.** Win+Shift+S, Print Screen and Win+PrtScn all land
 in Cache. Windows both copies and saves a screenshot; Cache recognises the two as

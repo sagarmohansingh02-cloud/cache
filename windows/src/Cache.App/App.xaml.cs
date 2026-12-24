@@ -20,7 +20,7 @@ public partial class App : Application
     private readonly string _name;
     private readonly bool _startsQuietly;
     private HostWindow? _host;
-    private HotZone? _hotZone;
+    private Dot? _dot;
     private Services? _services;
     private PanelWindow? _panel;
     private SettingsWindow? _settingsWindow;
@@ -79,7 +79,10 @@ public partial class App : Application
         host.ShortcutPressed += panel.Toggle;
         host.OpenRequested += () => panel.Open(takeFocus: true, fromTaskbar: true);
         host.QuitRequested += Quit;
-        host.DisplaysChanged += PlaceHotZone;
+        // Windows says so for many reasons, and making a dot could be one of them.
+        host.DisplaysChanged += () => { if (_dot is { IsInPlace: false }) PlaceDot(); };
+        host.TaskbarRestarted += PlaceDot;
+        panel.HasClosed += () => _dot?.IgnorePointerAlreadyHere();
         host.TrayMenu = TrayMenu;
 
         // Apps often write the clipboard in several steps, each with its own
@@ -93,7 +96,7 @@ public partial class App : Application
         UpdateTray();
         services.Screenshots.Sync();
         services.Downloads.Sync();
-        PlaceHotZone();
+        PlaceDot();
         services.Capture.ReadOlderPictures();
         _ = Task.Run(async () =>
         {
@@ -153,14 +156,15 @@ public partial class App : Application
                 break;
             case nameof(SettingsData.ShowsDownloads) or nameof(SettingsData.DownloadFolders): services.Downloads.Sync(); break;
             case nameof(SettingsData.HistoryLimit): services.Store.ApplyHistoryLimit(); break;
-            case nameof(SettingsData.OpensAtTopEdge): PlaceHotZone(); break;
+            case nameof(SettingsData.ShowsDot): PlaceDot(); break;
         }
     }
 
-    private void PlaceHotZone()
+    private void PlaceDot()
     {
-        _hotZone?.Dispose();
-        _hotZone = _services!.Settings.Current.OpensAtTopEdge ? new HotZone(() => _panel!.Open(takeFocus: false)) : null;
+        _dot?.Dispose();
+        // Opened by the pointer alone, the panel leaves with the pointer. Clicked, it stays until you are done.
+        _dot = _services!.Settings.Current.ShowsDot ? new Dot(isClick => _panel!.Open(takeFocus: isClick)) : null;
     }
 
     // MARK: - Tray
@@ -201,7 +205,7 @@ public partial class App : Application
     {
         // A delete still waiting out its Undo is final once the app quits.
         _panel?.FinishRemovals();
-        _hotZone?.Dispose();
+        _dot?.Dispose();
         _host?.Dispose();
         _services?.Screenshots.Dispose();
         _services?.Downloads.Dispose();

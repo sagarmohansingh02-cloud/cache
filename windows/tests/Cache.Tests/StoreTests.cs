@@ -245,5 +245,14 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void Settings_from_before_the_dot_show_it()
+    {
+        File.WriteAllText(_folder["Settings.json"], """{ "HasOpenedBefore": true, "OpensAtTopEdge": false, "HistoryLimit": 500 }""");
+        var settings = new AppSettings(_folder["Settings.json"]).Current;
+        Assert.True(settings.ShowsDot);
+        Assert.Equal(500, settings.HistoryLimit);
+    }
+
+    [Fact]
     public void A_first_start_is_not_paused() => Assert.False(new AppSettings(_folder["Nothing here.json"]).Current.IsPaused);
 }

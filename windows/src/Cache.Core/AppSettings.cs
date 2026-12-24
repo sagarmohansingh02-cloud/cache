@@ -16,7 +16,7 @@ public sealed class SettingsData
     public List<string> IgnoredKinds { get; set; } = [];
     public List<string> Collections { get; set; } = [];
     public string Shortcut { get; set; } = Shortcuts.Default;
-    public bool OpensAtTopEdge { get; set; }
+    public bool ShowsDot { get; set; } = true;
     public bool ShowsCopyPeek { get; set; } = true;
     public bool ShowsDownloads { get; set; } = true;
     public bool ShowsDownloadPeek { get; set; } = true;

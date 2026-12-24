@@ -13,7 +13,7 @@ namespace Cache.App;
 internal sealed class HostWindow : IDisposable
 {
     private const string ClassPrefix = "CacheHost.";
-    private const uint TrayMessage = Native.WM_APP + 1;
+    private const uint TrayMessage = Native.WM_APP + 1, TaskbarMessage = Native.WM_APP + 2;
     private const int HotkeyId = 1;
 
     public static readonly uint OpenMessage = Native.RegisterWindowMessage("Cache.Open");
@@ -32,6 +32,7 @@ internal sealed class HostWindow : IDisposable
     public event Action? OpenRequested;
     public event Action? QuitRequested;
     public event Action? DisplaysChanged;
+    public event Action? TaskbarRestarted;
 
     /// <summary>Asked for each time the tray icon is right-clicked. A null item is a separator.</summary>
     public Func<IReadOnlyList<TrayItem?>> TrayMenu { get; set; } = () => [];
@@ -55,6 +56,7 @@ internal sealed class HostWindow : IDisposable
         _hwnd = Native.CreateWindowEx(Native.WS_EX_TOOLWINDOW, info.ClassName, "Cache", unchecked((uint)Native.WS_POPUP), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
         if (_hwnd == IntPtr.Zero) throw new InvalidOperationException($"Cache could not create its window ({Marshal.GetLastWin32Error()}).");
         Win32.AddClipboardFormatListener(_hwnd);
+        Native.ListenToTaskbar(_hwnd, TaskbarMessage);
     }
 
     /// <summary>From a second copy of the app to the one already running. False when that one has no window yet.</summary>
@@ -140,6 +142,9 @@ internal sealed class HostWindow : IDisposable
             if (message == TaskbarCreated)
             {
                 ShowTrayIcon(_tip);
+                // The old taskbar took its list of listeners with it.
+                Native.ListenToTaskbar(_hwnd, TaskbarMessage);
+                TaskbarRestarted?.Invoke();
                 return IntPtr.Zero;
             }
             switch (message)
@@ -150,8 +155,11 @@ internal sealed class HostWindow : IDisposable
                 case Native.WM_HOTKEY:
                     ShortcutPressed?.Invoke();
                     return IntPtr.Zero;
-                case Native.WM_DISPLAYCHANGE:
+                case Native.WM_DISPLAYCHANGE or Native.WM_DPICHANGED:
                     DisplaysChanged?.Invoke();
+                    return IntPtr.Zero;
+                case TaskbarMessage:
+                    if (wParam == Native.ABN_POSCHANGED) DisplaysChanged?.Invoke();
                     return IntPtr.Zero;
                 case TrayMessage:
                     var what = (uint)(lParam.ToInt64() & 0xFFFF);
@@ -187,6 +195,7 @@ internal sealed class HostWindow : IDisposable
         }
         Native.UnregisterHotKey(_hwnd, HotkeyId);
         Win32.RemoveClipboardFormatListener(_hwnd);
+        Native.StopListeningToTaskbar(_hwnd);
         Native.DestroyWindow(_hwnd);
         if (_icon != IntPtr.Zero) Native.DestroyIcon(_icon);
     }
